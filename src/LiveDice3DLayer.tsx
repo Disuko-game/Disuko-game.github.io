@@ -30,7 +30,14 @@ function presentationHeight(target: HTMLElement): number {
   const movingPreview = target.closest(".bot-drag-preview, .invalid-return-preview");
   if (movingPreview) {
     const progress = animationProgress(movingPreview) ?? 0.5;
-    return DIE_FLOOR_CENTER_Y + 0.2 + Math.sin(progress * Math.PI) * 1.45;
+    if (movingPreview.classList.contains("is-setting-down")) {
+      return DIE_FLOOR_CENTER_Y + (1 - progress) * 1.55;
+    }
+    // The die shakes on the board during the first 44% of a conflicting return.
+    const travel = movingPreview.classList.contains("is-invalid-feedback")
+      ? Math.max(0, (progress - 0.44) / 0.56)
+      : progress;
+    return DIE_FLOOR_CENTER_Y + Math.sin(travel * Math.PI) * 1.45;
   }
 
   if (target.classList.contains("is-landing")) {

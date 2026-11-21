@@ -12,6 +12,7 @@ import {
 import { prepareRollPhysics } from "./game/rollPhysicsClient";
 import { playTableImpact } from "./tableAudio";
 import { isAudibleRollImpact } from "./game/rollAudio";
+import { getAnimationSpeed, rollSampleTime } from "./animationSpeed";
 
 export interface Reroll3DDie {
   id: string;
@@ -205,7 +206,6 @@ export default function RerollDice3D({
     });
     const impacts = template.tracks.map((track) => track.impacts);
     const impactCursors = impacts.map(() => 0);
-    let previousAudioFrameMs = 0;
     const orientationCorrections = dice.map((die, index) => {
       const track = template.tracks[index];
       const baseStart = quaternionAtFrame(track.samples, 0);
@@ -229,6 +229,8 @@ export default function RerollDice3D({
     let reportedSettledCenters = false;
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const startTime = performance.now();
+    let lastFrameTime = startTime;
+    let presentationMs = 0;
     let animationFrame = 0;
 
     const resize = () => {
@@ -244,9 +246,13 @@ export default function RerollDice3D({
 
     const renderFrame = (now: number) => {
       const renderDurationMs = template.durationMs + SETTLE_ROCK_DURATION_MS;
+      const frameDeltaMs = Math.max(0, now - lastFrameTime);
+      presentationMs += frameDeltaMs * getAnimationSpeed();
+      lastFrameTime = now;
+      const gatherMs = openingPlayerIndexes ? 0 : REROLL_GATHER_DURATION_MS;
       const elapsedMs = reducedMotion
         ? renderDurationMs
-        : Math.min(renderDurationMs, now - startTime);
+        : Math.min(renderDurationMs, rollSampleTime(presentationMs, gatherMs));
       const sampleElapsedMs = Math.min(template.durationMs, elapsedMs);
       const exactFrame = (sampleElapsedMs / 1000) * template.frameRate;
       const lowerFrame = Math.min(template.frameCount - 1, Math.floor(exactFrame));
@@ -292,7 +298,7 @@ export default function RerollDice3D({
         // Consume every event once. Skip old impacts after a background-tab/frame stall.
         while (impactCursors[index] < impacts[index].length && impacts[index][impactCursors[index]].timeMs <= sampleElapsedMs) {
           const impact = impacts[index][impactCursors[index]++];
-          if (!reducedMotion && sampleElapsedMs - previousAudioFrameMs < 150 && isAudibleRollImpact(track, impact, template.frameRate)) {
+          if (!reducedMotion && frameDeltaMs < 150 && isAudibleRollImpact(track, impact, template.frameRate)) {
             playTableImpact(impact.kind, impact.strength, mesh.position.x / 5);
           }
         }
@@ -304,7 +310,6 @@ export default function RerollDice3D({
         shadowMaterials[index].opacity = shadow.opacity;
       });
 
-      previousAudioFrameMs = sampleElapsedMs;
       if (!reportedSettledCenters && sampleElapsedMs >= template.durationMs) {
         const hostRect = host.getBoundingClientRect();
         const centers = Object.fromEntries(meshes.map((mesh, index) => {

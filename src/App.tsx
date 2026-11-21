@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
@@ -56,7 +57,6 @@ import {
 } from "./game/types";
 import {
   activeRoomBot,
-  commitRoomGameState,
   createCurrentProfile,
   createRoom,
   currentRoomStatus,
@@ -69,9 +69,7 @@ import {
   loadCurrentRooms,
   loadFriendsState,
   loadPublicRooms,
-  loadRoomBundle,
   loadRoomInvites,
-  optimisticRoomAfterGameCommit,
   playerIdForSeat,
   roomSeatCount,
   resignRoom,
@@ -90,16 +88,18 @@ import {
   type RoomInviteSummary,
   type RoomVisibility
 } from "./lib/disukoMultiplayer";
+import { RoomGameQueue } from "./lib/roomGameQueue";
 import { isSupabaseConfigured, type DisukoProfileRow } from "./lib/supabase";
 import { isTabletopViewportSupported } from "./tabletopFit";
 import {
   REROLL_GATHER_DURATION_MS,
-  REROLL_TUMBLE_DURATION_MS,
   rerollVariantFromKey
 } from "./game/rerollTumbles";
 import { preloadRollPhysics } from "./game/rollPhysicsClient";
 import { playTableCue } from "./tableAudio";
 import { SoundToggle } from "./SoundToggle";
+import { AnimationSpeedControl } from "./AnimationSpeedControl";
+import { animationMs } from "./animationSpeed";
 
 const loadRerollDice3D = () => import("./RerollDice3D");
 const RerollDice3D = lazy(loadRerollDice3D);
@@ -108,7 +108,6 @@ const LiveDice3DLayer = lazy(() => import("./LiveDice3DLayer"));
 const STORAGE_KEY = "disuko-save-v1";
 const DRAG_THRESHOLD_PX = 8;
 const REROLL_STACK_LONG_PRESS_MS = 450;
-const REROLL_ROLL_DURATION_MS = REROLL_TUMBLE_DURATION_MS - REROLL_GATHER_DURATION_MS;
 const REROLL_LAND_PAUSE_MS = 260;
 const REROLL_RETURN_DURATION_MS = 560;
 const INVALID_MOVE_ANIMATION_MS = 2160;
@@ -119,8 +118,8 @@ const COMPACT_TRAY_INITIAL_HEIGHT_PX = 720;
 const LOCAL_BOT_FIRST_ACTION_DELAY_MS = 900;
 const LOCAL_BOT_NEXT_ACTION_DELAY_MS = 760;
 const LOCAL_BOT_COMPLETION_ANIMATION_GAP_MS = 180;
-const LOCAL_BOT_REROLL_ANIMATION_DELAY_MS =
-  REROLL_GATHER_DURATION_MS + REROLL_ROLL_DURATION_MS + REROLL_LAND_PAUSE_MS + REROLL_RETURN_DURATION_MS + 180;
+const OBSERVED_MOVE_MS = 1150;
+const INVALID_SET_DOWN_MS = 200;
 const COMPACT_TRAY_RELEASE_MARGIN_PX = 96;
 const COMPLETION_FEEDBACK_COLOR = "var(--blue)";
 const CONFLICT_BLOCKER_FEEDBACK_COLOR = COMPLETION_FEEDBACK_COLOR;
@@ -228,6 +227,7 @@ interface ScreenPoint {
 
 interface BotDragAnimation {
   id: number;
+  durationMs: number;
   die: Die;
   from: ScreenPoint;
   to: ScreenPoint;
@@ -239,19 +239,14 @@ interface RerollAnimation {
   phase: RerollAnimationPhase;
   dice: Die[];
   finalGame: GameState;
+  baseGame?: GameState;
   commitOnFinish: boolean;
   variant: number;
 }
 
-interface RenderedDiePosition {
-  center: ScreenPoint;
-  size: number;
-}
-
-
 function localBotActionDelay(lastAction: GameState["lastAction"], isFirstBotAction: boolean): number {
   if (lastAction?.type === "reroll") {
-    return LOCAL_BOT_REROLL_ANIMATION_DELAY_MS;
+    return LOCAL_BOT_COMPLETION_ANIMATION_GAP_MS;
   }
 
   const completedSetCount = lastAction?.completedKeys.length ?? 0;
@@ -279,9 +274,11 @@ function centerOfElement(element: HTMLElement): ScreenPoint {
 
 interface InvalidMovePreview {
   id: number;
+  durationMs: number;
   die: Die;
   returnKind: InvalidReturnKind;
   showsInvalidFeedback: boolean;
+  setDownFrom?: ScreenPoint;
   startX: number;
   startY: number;
   returnX: number;
@@ -289,6 +286,8 @@ interface InvalidMovePreview {
 }
 
 interface ConflictBlockerHighlight {
+  row: number;
+  col: number;
   id: number;
   dieIds: string[];
   color: string;
@@ -352,6 +351,7 @@ interface CompletionSegment {
 }
 
 export default function App(): ReactElement {
+  const [tablePlayingAction, setTablePlayingAction] = useState(false);
   const [booting, setBooting] = useState(true);
   const [game, setGame] = useState<GameState | null>(() => loadSavedGame());
   const [view, setView] = useState<AppView>("home");
@@ -394,7 +394,7 @@ export default function App(): ReactElement {
 
   }, [game]);
   useEffect(() => {
-    if (view !== "local-game" || !game || game.phase !== "playing") {
+    if (view !== "local-game" || !game || game.phase !== "playing" || tablePlayingAction) {
       return;
     }
 
@@ -415,10 +415,10 @@ export default function App(): ReactElement {
           chooseBotAction(currentGame, bot.controller.difficulty)
         );
       });
-    }, localBotActionDelay(game.lastAction, isFirstBotAction));
+    }, animationMs(localBotActionDelay(game.lastAction, isFirstBotAction)));
 
     return () => window.clearTimeout(timer);
-  }, [game, view]);
+  }, [game, view, tablePlayingAction]);
 
   const applyDashboardData = (data: OnlineDashboardData) => {
     setFriendsState(data.friendsState);
@@ -698,6 +698,7 @@ export default function App(): ReactElement {
   if (activeRoomId && profile) {
     return (
       <OnlineRoomSession
+        key={activeRoomId}
         roomId={activeRoomId}
         profile={profile}
         friends={friendsState.friends}
@@ -733,7 +734,8 @@ export default function App(): ReactElement {
     return (
       <GameScreen
         game={game}
-        onCommit={setGame}
+        onCommit={(next) => setGame(next)}
+        onPlaybackBusyChange={setTablePlayingAction}
         onOpenMenu={() => setShowMenu(true)}
         onHeaderAction={() => {
           setShowMenu(false);
@@ -1355,6 +1357,7 @@ function SettingsScreen({
       {error ? <p className="setup-warning" role="alert">{error}</p> : null}
       <div className="online-stack">
         <section className="online-card"><h2>Audio</h2><SoundToggle /></section>
+        <section className="online-card"><AnimationSpeedControl /></section>
         <section className="online-card">
           <h2>Profile</h2>
           <form className="online-inline-form" onSubmit={handleSubmit}>
@@ -1848,71 +1851,44 @@ function OnlineRoomSession({
   friends: FriendSummary[];
   onExit: () => void;
 }): ReactElement {
-  const [bundle, setBundle] = useState<RoomBundle | null>(null);
+  const queue = useMemo(() => new RoomGameQueue(roomId, profile.id), [roomId, profile.id]);
+  const { bundle, syncing, error: syncError } = useSyncExternalStore(queue.subscribe, queue.getSnapshot);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setError] = useState<string | null>(null);
+  const error = localError ?? syncError;
   const [showMenu, setShowMenu] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
   const autoStartAttemptKey = useRef<string | null>(null);
   const botTurnAttemptKey = useRef<string | null>(null);
 
-  const refreshRoom = async () => {
-    const nextBundle = await loadRoomBundle(roomId);
-    setBundle(nextBundle);
-    return nextBundle;
-  };
+  const refreshRoom = useCallback(async () => {
+    try {
+      await queue.refresh();
+    } catch (caughtError) {
+      setError(formatError(caughtError));
+    }
+  }, [queue]);
 
   useEffect(() => {
-    let canceled = false;
-
-    const load = async () => {
-      try {
-        const nextBundle = await loadRoomBundle(roomId);
-
-        if (!canceled) {
-          setBundle(nextBundle);
-        }
-      } catch (caughtError) {
-        if (!canceled) {
-          setError(formatError(caughtError));
-        }
-      } finally {
-        if (!canceled) {
-          setLoading(false);
-        }
-      }
-    };
-
-    void load();
-
-    return () => {
-      canceled = true;
-    };
-  }, [roomId]);
-
-  useEffect(() => {
-    return subscribeToRoom(roomId, () => {
-      void refreshRoom();
-    });
-  }, [roomId]);
-  useEffect(() => {
+    let active = true;
+    void refreshRoom().finally(() => { if (active) setLoading(false); });
+    const unsubscribe = subscribeToRoom(roomId, () => { void refreshRoom(); });
     const refreshIfVisible = () => {
       if (document.visibilityState !== "hidden") {
+        botTurnAttemptKey.current = null;
         void refreshRoom();
       }
     };
-
     window.addEventListener("online", refreshIfVisible);
     document.addEventListener("visibilitychange", refreshIfVisible);
-
     return () => {
+      active = false;
+      unsubscribe();
       window.removeEventListener("online", refreshIfVisible);
       document.removeEventListener("visibilitychange", refreshIfVisible);
     };
-  }, [roomId]);
-
-
+  }, [roomId, refreshRoom]);
 
   const handleLeave = async () => {
     if (bundle?.room.host_profile_id === profile.id) {
@@ -1961,46 +1937,6 @@ function OnlineRoomSession({
   };
 
 
-  const handleOnlineCommit = (nextGame: GameState) => {
-    if (!bundle || saving) {
-      return;
-    }
-
-    if (bundle.room.turn_profile_id && bundle.room.turn_profile_id !== profile.id) {
-      setError("It is not your turn yet.");
-      return;
-    }
-
-    const currentBundle = bundle;
-    const optimisticRoom = optimisticRoomAfterGameCommit(currentBundle.room, currentBundle.players, profile.id, nextGame, currentBundle.bots);
-
-    setSaving(true);
-    setError(null);
-
-    if (optimisticRoom) {
-      setBundle({
-        ...currentBundle,
-        room: optimisticRoom
-      });
-    }
-
-    void commitRoomGameState(currentBundle.room, currentBundle.players, profile.id, nextGame, currentBundle.bots)
-      .then(async (result) => {
-        if (result.ok && result.room) {
-          setBundle((latest) => latest ? { ...latest, room: result.room as RoomBundle["room"] } : latest);
-          return;
-        }
-
-        setError(result.reason === "not-your-turn" ? "It is not your turn yet." : "The room changed. Refreshed the board.");
-        await refreshRoom();
-      })
-      .catch(async (caughtError: unknown) => {
-        setError(formatError(caughtError));
-        await refreshRoom();
-      })
-      .finally(() => setSaving(false));
-  };
-
   useEffect(() => {
     const seatCount = bundle ? roomSeatCount(bundle.players, bundle.bots) : 0;
 
@@ -2019,7 +1955,7 @@ function OnlineRoomSession({
     setError(null);
 
     void startRoomIfReady(bundle)
-      .then((nextBundle) => setBundle(nextBundle))
+      .then((nextBundle) => queue.accept(nextBundle))
       .catch(async (caughtError: unknown) => {
         setError(formatError(caughtError));
         await refreshRoom();
@@ -2029,93 +1965,23 @@ function OnlineRoomSession({
 
   useEffect(() => {
     const game = bundle?.room.game_state;
-
-    if (!bundle || !game || game.phase !== "playing" || saving || bundle.room.status !== "playing") {
-      return;
-    }
-
+    if (!bundle || !game || game.phase !== "playing" || saving || syncing || bundle.room.status !== "playing") return;
     const bot = activeRoomBot(bundle.bots, game);
-
-    if (!bot || bundle.room.host_profile_id !== profile.id || bundle.room.turn_profile_id !== profile.id) {
-      return;
-    }
-
+    if (!bot || bundle.room.host_profile_id !== profile.id || bundle.room.turn_profile_id !== profile.id) return;
     const attemptKey = `${bundle.room.id}:${bundle.room.state_version}`;
-
-    if (botTurnAttemptKey.current === attemptKey) {
-      return;
-    }
-
-    const currentBundle = bundle;
-    let commitStarted = false;
+    if (botTurnAttemptKey.current === attemptKey) return;
     const timer = window.setTimeout(() => {
-      const botTurn = runBotTurn(game, { difficulty: bot.difficulty });
-      if (botTurnAttemptKey.current === attemptKey) {
-        return;
-      }
-
+      if (queue.getSnapshot().bundle?.room.game_state !== game) return;
       botTurnAttemptKey.current = attemptKey;
-
+      const botTurn = runBotTurn(game, { difficulty: bot.difficulty });
       if (botTurn.actions.length === 0) {
         setError(`${bot.display_name} could not find a legal action.`);
         return;
       }
-
-      const optimisticRoom = optimisticRoomAfterGameCommit(
-        currentBundle.room,
-        currentBundle.players,
-        profile.id,
-        botTurn.state,
-        currentBundle.bots
-      );
-
-      commitStarted = true;
-      setSaving(true);
-      setError(null);
-
-      if (optimisticRoom) {
-        setBundle({ ...currentBundle, room: optimisticRoom });
-      }
-
-      void commitRoomGameState(
-        currentBundle.room,
-        currentBundle.players,
-        profile.id,
-        botTurn.state,
-        currentBundle.bots
-      )
-        .then(async (result) => {
-          if (result.ok && result.room) {
-            setBundle((latest) => latest ? { ...latest, room: result.room as RoomBundle["room"] } : latest);
-            return;
-          }
-
-          setError("The room changed while the PC was thinking. Refreshed the board.");
-          await refreshRoom();
-        })
-        .catch(async (caughtError: unknown) => {
-          setError(formatError(caughtError));
-
-          try {
-            const refreshed = await refreshRoom();
-
-            if (refreshed.room.state_version === currentBundle.room.state_version) {
-              botTurnAttemptKey.current = null;
-            }
-          } catch (refreshError) {
-            setError(`${formatError(caughtError)} ${formatError(refreshError)}`);
-          }
-        })
-        .finally(() => setSaving(false));
+      queue.submit(game, botTurn.state);
     }, 550);
-
-    return () => {
-      window.clearTimeout(timer);
-      if (!commitStarted && botTurnAttemptKey.current === attemptKey) {
-        botTurnAttemptKey.current = null;
-      }
-    };
-  }, [bundle, profile.id, saving]);
+    return () => window.clearTimeout(timer);
+  }, [bundle, profile.id, queue, saving, syncing]);
 
   if (loading || !bundle) {
     return (
@@ -2222,36 +2088,25 @@ function OnlineRoomSession({
   }
 
   const game = bundle.room.game_state;
-  const onlineGame = game.tabletopMode ? { ...game, tabletopMode: false } : game;
+  const onlineGame = game;
   const onlineSeat = bundle.players.find((player) => player.profile_id === profile.id);
   const onlinePlayerId = onlineSeat ? playerIdForSeat(onlineSeat.seat_index) : undefined;
 
-  const activeOnlinePlayer = currentPlayer(onlineGame);
-  const onlineStatus = onlineGame.phase === "opening"
-    ? "Rolling for first turn"
-    : activeOnlinePlayer.controller?.kind === "bot"
-      ? `${activeOnlinePlayer.name} is taking a turn`
-    : activeOnlinePlayer.id === onlinePlayerId
-      ? "Your turn"
-      : `Waiting for ${activeOnlinePlayer.name}`;
   return (
     <GameScreen
       game={onlineGame}
-      onCommit={handleOnlineCommit}
+      onCommit={(next, base = game) => { setError(null); queue.submit(base, next); }}
+      onSelection={(next) => { setError(null); queue.submit(game, next, true); }}
       onOpenMenu={() => setShowMenu(true)}
       onHeaderAction={onExit}
       onNewGame={onExit}
       newGameLabel="Games"
       onlinePlayerId={onlinePlayerId}
+      onlineSync={{ saving: saving || syncing, error }}
       canResolveOpeningRoll={bundle.room.turn_profile_id === profile.id}
       showOnlinePlayerNames
       suppressTurnPrompt
     >
-      <OnlineGameBanner
-        status={onlineStatus}
-        saving={saving}
-        error={error}
-      />
       {showMenu ? (
         <MenuOverlay
           game={onlineGame}
@@ -2513,8 +2368,11 @@ function BotDifficultySelector({
 }
 
 function GameScreen({
-  game,
+  game: latestGame,
+  onPlaybackBusyChange,
+  onlineSync,
   onCommit,
+  onSelection = onCommit,
   onOpenMenu,
   onHeaderAction,
   onNewGame,
@@ -2526,7 +2384,10 @@ function GameScreen({
   children
 }: {
   game: GameState;
-  onCommit: (game: GameState) => void;
+  onPlaybackBusyChange?: (busy: boolean) => void;
+  onlineSync?: { saving: boolean; error: string | null };
+  onCommit: (game: GameState, base?: GameState) => void;
+  onSelection?: (game: GameState) => void;
   onOpenMenu: () => void;
   onHeaderAction: () => void;
   onNewGame: () => void;
@@ -2537,10 +2398,14 @@ function GameScreen({
   suppressTurnPrompt?: boolean;
   children: ReactNode;
 }): ReactElement {
+  // Render the prior board until an observed action lands. Room updates can continue arriving meanwhile.
+  const [game, setPresentedGame] = useState(latestGame);
+  const receivedGame = useRef(latestGame);
+  const pendingGames = useRef<GameState[]>([]);
   const [diceRendererReady, setDiceRendererReady] = useState(false);
   const [openRerollValue, setOpenRerollValue] = useState<DiceValue | null>(null);
   const [hasExplicitRerollSelection, setHasExplicitRerollSelection] = useState(false);
-  const [dragPreview, setDragPreview] = useState<{ die: Die; x: number; y: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ die: Die; x: number; y: number; cell: string | null } | null>(null);
   const [rerollAnimation, setRerollAnimation] = useState<RerollAnimation | null>(null);
   const [invalidMovePreview, setInvalidMovePreview] = useState<InvalidMovePreview | null>(null);
   const [conflictBlockerHighlight, setConflictBlockerHighlight] = useState<ConflictBlockerHighlight | null>(null);
@@ -2567,13 +2432,10 @@ function GameScreen({
   const conflictBlockerHighlightTimer = useRef<number | null>(null);
   const completionRewardId = useRef(0);
   const completionRewardActive = useRef(false);
-  const previousGameForBotDrag = useRef<GameState>(game);
-  const renderedDiePositionsForBotDrag = useRef(new Map<string, RenderedDiePosition>());
   const botDragAnimationId = useRef(0);
   const botDragAnimationTimer = useRef<number | null>(null);
   const landingDieTimer = useRef<number | null>(null);
   const landingBoardChangeSignature = useRef<string | null>(boardChangeAnimationSignature(game));
-  const botRerollAnimationSignature = useRef<string | null>(null);
   const completionRewardQueue = useRef<QueuedCompletionReward[]>([]);
   const completionRewardSignature = useRef<string | null>(completionActionSignature(game));
   const trackedTurn = useRef<TrackedTurn>({
@@ -2603,6 +2465,11 @@ function GameScreen({
   const suppressNextClick = useRef(false);
   const handleDiceRendererReady = useCallback(() => setDiceRendererReady(true), []);
   const activePlayer = currentPlayer(game);
+  const playingAction = Boolean(botDragAnimation || rerollAnimation);
+  useLayoutEffect(() => {
+    onPlaybackBusyChange?.(playingAction);
+    return () => onPlaybackBusyChange?.(false);
+  }, [onPlaybackBusyChange, playingAction]);
   const isBotTurn = activePlayer.controller?.kind === "bot";
   const localHumanPlayers = game.players.filter((player) => player.controller?.kind !== "bot");
   const pinnedTrayPlayer = onlinePlayerId
@@ -2617,7 +2484,7 @@ function GameScreen({
     : null;
   const canUseTurnControls =
     game.phase === "playing" &&
-    !rerollAnimation &&
+    !playingAction &&
     !isBotTurn &&
     (!showOnlinePlayerNames || Boolean(onlinePlayerId && activePlayer.id === onlinePlayerId));
   const animatedBotRerollPlayer = rerollAnimation && !rerollAnimation.commitOnFinish
@@ -2627,15 +2494,16 @@ function GameScreen({
   const gameStatusLabel = game.phase === "opening"
     ? "Rolling for first turn"
     : game.phase === "won"
-      ? `${winner?.name ?? "A player"} won`
+      ? (winner ? `${winner.name} won` : "Game finished")
       : animatedBotRerollPlayer
         ? `${animatedBotRerollPlayer.name} is re-rolling.`
-        : isBotTurn
-          ? `${activePlayer.name} is thinking.`
-          : showOnlinePlayerNames
-            ? onlineWaitingTurnLabel ?? "Your turn"
-            : `${activePlayer.name}'s turn`;
-  const trayStatusLabel = game.mode === "reroll" ? "Select the dice to re-roll" : actionCountLabel;
+        : botDragAnimation
+          ? `${activePlayer.name} is playing.`
+          : isBotTurn
+            ? `${activePlayer.name} is thinking.`
+            : showOnlinePlayerNames
+              ? onlineWaitingTurnLabel ?? "Your turn"
+              : `${activePlayer.name}'s turn`;
   const activePlayerNumber = game.currentPlayerIndex + 1;
   const activePlayerColor = playerColorCssVars[activePlayer.color];
   const conflictDice = useMemo(() => conflictDieIds(game), [game]);
@@ -2675,14 +2543,22 @@ function GameScreen({
   const rerollTrayPlayer = game.players.find((player) => player.id === rerollTrayPlayerId) ?? activePlayer;
   const rerollTrayVisible = Boolean(rerollAnimation) || (game.mode === "reroll" && canUseTurnControls);
   const hiddenTrayDieIds = useMemo(
-    () => new Set(rerollTrayVisible ? rerollTrayDice.map((die) => die.id) : []),
-    [rerollTrayDice, rerollTrayVisible]
+    () => {
+      const ids = new Set(rerollTrayVisible ? rerollTrayDice.map((die) => die.id) : []);
+      if (botDragAnimation) ids.add(botDragAnimation.die.id);
+      return ids;
+    },
+    [botDragAnimation, rerollTrayDice, rerollTrayVisible]
   );
   const currentTrayGroups = useMemo(
     () => groupDiceByValue(offBoardDice(game, activePlayer.id)),
     [game, activePlayer.id]
   );
   const selectedDieIdSet = useMemo(() => new Set(game.selectedDieIds), [game.selectedDieIds]);
+  const opponentRerollTargets = useMemo(() => {
+    if (!canUseTurnControls || game.mode !== "reroll" || !game.opponentRerollEnabled) return new Set<string>();
+    return new Set(game.dice.filter((die) => canRerollOpponentDie(game, die.id)).map((die) => die.id));
+  }, [canUseTurnControls, game]);
   const transientDieId = dragPreview?.die.id ?? invalidMovePreview?.die.id ?? null;
 
   useEffect(() => {
@@ -2705,18 +2581,19 @@ function GameScreen({
 
     landingBoardChangeSignature.current = signature;
     const change = game.boardChanges[game.boardChanges.length - 1];
+    const actor = game.lastAction ? game.players.find((player) => player.id === game.lastAction?.playerId) : undefined;
+    if (shouldAnimateObservedAction(actor, onlinePlayerId)) return;
 
     if (landingDieTimer.current) {
       window.clearTimeout(landingDieTimer.current);
     }
 
     setLandingDieId(change.dieId);
-    const actor = game.lastAction ? game.players.find((player) => player.id === game.lastAction?.playerId) : undefined;
-    if (!shouldAnimateObservedAction(actor, onlinePlayerId)) playTableCue("drop");
+    playTableCue("drop");
     landingDieTimer.current = window.setTimeout(() => {
       setLandingDieId((current) => (current === change.dieId ? null : current));
       landingDieTimer.current = null;
-    }, 420);
+    }, animationMs(420));
   }, [game]);
 
   useEffect(() => () => {
@@ -2726,89 +2603,72 @@ function GameScreen({
   }, []);
 
   useLayoutEffect(() => {
-    const previousGame = previousGameForBotDrag.current;
-    previousGameForBotDrag.current = game;
-    const action = game.lastAction;
-    const actor = action ? game.players.find((player) => player.id === action.playerId) : undefined;
+    if (receivedGame.current !== latestGame) {
+      receivedGame.current = latestGame;
+      pendingGames.current.push(latestGame);
+    }
+    if (playingAction) return;
+    while (pendingGames.current[0] === game) pendingGames.current.shift();
+    const next = pendingGames.current.shift();
+    if (!next) return;
 
-    if (previousGame === game || !shouldAnimateObservedAction(actor, onlinePlayerId)) {
+    const action = next.lastAction;
+    const actor = next.players.find((player) => player.id === action?.playerId);
+    if (game.seed !== next.seed || !shouldAnimateObservedAction(actor, onlinePlayerId)) {
+      setPresentedGame(next);
       return;
     }
 
-    if (action?.type === "reroll" && action.dieIds?.length) {
-      const signature = [game.seed, game.turnNumber, game.rngState, action.playerId, ...action.dieIds].join(":");
-      if (botRerollAnimationSignature.current === signature) return;
-      botRerollAnimationSignature.current = signature;
-      const rerolledDice = action.dieIds
-        .map((dieId) => previousGame.dice.find((die) => die.id === dieId))
-        .filter((die): die is Die => Boolean(die))
-        .map((die) => ({ ...die }));
-
-      if (rerolledDice.length > 0) {
+    if (action?.type === "reroll" && action.dieIds?.length && game.rngState !== next.rngState) {
+      const ids = new Set(action.dieIds);
+      const dice = game.dice.filter((die) => ids.has(die.id));
+      if (dice.length) {
         setRerollAnimation({
           phase: "gathering",
-          dice: rerolledDice,
-          finalGame: game,
+          dice,
+          finalGame: next,
           commitOnFinish: false,
-          variant: rerollVariantFromKey(signature)
+          variant: rerollVariantFromKey([next.seed, next.turnNumber, next.rngState, ...ids].join(":"))
         });
+        return;
       }
-      return;
     }
 
-    if (!action?.dieId || (action.type !== "move" && action.type !== "place")) {
-      return;
+    if (action?.dieId && (action.type === "place" || action.type === "move")) {
+      const before = game.dice.find((die) => die.id === action.dieId);
+      const after = next.dice.find((die) => die.id === action.dieId);
+      if (before && after && isOnBoard(after) && (before.row !== after.row || before.col !== after.col)) {
+        const shell = shellRef.current;
+        const from = shell?.querySelector<HTMLElement>(`[data-die-id="${CSS.escape(before.id)}"]`) ??
+          shell?.querySelector<HTMLElement>(
+            `[data-reroll-anchor-player-id="${CSS.escape(before.ownerId)}"] [data-dice-value-slot="${before.value}"] .die-face`
+          );
+        const to = shell?.querySelector<HTMLElement>(`.board-cell[data-row="${after.row}"][data-col="${after.col}"]`);
+        if (from && to && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const rect = from.getBoundingClientRect();
+          const durationMs = animationMs(OBSERVED_MOVE_MS);
+          playTableCue("pickup");
+          setBotDragAnimation({
+            id: ++botDragAnimationId.current,
+            durationMs,
+            die: before,
+            from: centerOfElement(from),
+            to: centerOfElement(to),
+            size: Math.min(rect.width, rect.height)
+          });
+          botDragAnimationTimer.current = window.setTimeout(() => {
+            playTableCue("drop");
+            setBotDragAnimation(null);
+            setPresentedGame(next);
+            botDragAnimationTimer.current = null;
+          }, durationMs);
+          return;
+        }
+        playTableCue("drop");
+      }
     }
-
-    const before = previousGame.dice.find((die) => die.id === action.dieId);
-    const after = game.dice.find((die) => die.id === action.dieId);
-    const shell = shellRef.current;
-
-    if (!shell || !before || !after || !isOnBoard(after)) {
-      return;
-    }
-
-    if (before.row === after.row && before.col === after.col) {
-      return;
-    }
-
-    const toCell = shell.querySelector<HTMLElement>(
-      ".board-cell[data-row='" + after.row + "'][data-col='" + after.col + "']"
-    );
-    const previousPositions = renderedDiePositionsForBotDrag.current;
-    const fromPosition = previousPositions.get(before.id)
-      ?? previousPositions.get("tray:" + before.ownerId + ":" + before.value);
-
-    if (!fromPosition || !toCell) {
-      playTableCue("drop");
-      return;
-    }
-
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      playTableCue("drop");
-      return;
-    }
-
-    if (botDragAnimationTimer.current) {
-      window.clearTimeout(botDragAnimationTimer.current);
-    }
-
-    botDragAnimationId.current += 1;
-    playTableCue("pickup");
-    const id = botDragAnimationId.current;
-    setBotDragAnimation({
-      id,
-      die: after,
-      from: fromPosition.center,
-      to: centerOfElement(toCell),
-      size: fromPosition.size
-    });
-    botDragAnimationTimer.current = window.setTimeout(() => {
-      playTableCue("drop");
-      setBotDragAnimation((current) => (current?.id === id ? null : current));
-      botDragAnimationTimer.current = null;
-    }, 620);
-  }, [game, onlinePlayerId]);
+    setPresentedGame(next);
+  }, [latestGame, game, playingAction, onlinePlayerId]);
 
   useEffect(() => {
     if (!rerollAnimation) {
@@ -2821,19 +2681,13 @@ function GameScreen({
         setRerollAnimation((current) =>
           current?.phase === "gathering" ? { ...current, phase: "rolling" } : current
         );
-      }, reducedMotion ? 80 : REROLL_GATHER_DURATION_MS);
+      }, reducedMotion ? 80 : animationMs(REROLL_GATHER_DURATION_MS));
       return () => window.clearTimeout(timer);
     }
 
     if (rerollAnimation.phase === "rolling") {
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const timer = window.setTimeout(() => {
-        setRerollAnimation((current) =>
-          current?.phase === "rolling" ? { ...current, phase: "landed" } : current
-        );
-      }, reducedMotion ? 180 : REROLL_ROLL_DURATION_MS);
-
-      return () => window.clearTimeout(timer);
+      // The renderer advances to "landed" after sampling the actual final frame.
+      return;
     }
 
     if (rerollAnimation.phase === "landed") {
@@ -2848,7 +2702,7 @@ function GameScreen({
             dice: current.dice.map((die) => ({ ...(finalDiceById.get(die.id) ?? die) }))
           };
         });
-      }, reducedMotion ? 120 : REROLL_LAND_PAUSE_MS);
+      }, reducedMotion ? 120 : animationMs(REROLL_LAND_PAUSE_MS));
       return () => window.clearTimeout(timer);
     }
 
@@ -2856,47 +2710,14 @@ function GameScreen({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const timer = window.setTimeout(() => {
       if (commitOnFinish) {
-        onCommitRef.current(finalGame);
+        onCommitRef.current(finalGame, rerollAnimation.baseGame);
+      } else {
+        setPresentedGame(finalGame);
       }
       setRerollAnimation((current) => (current?.finalGame === finalGame ? null : current));
-    }, reducedMotion ? 180 : REROLL_RETURN_DURATION_MS);
+    }, reducedMotion ? 180 : animationMs(REROLL_RETURN_DURATION_MS));
     return () => window.clearTimeout(timer);
   }, [rerollAnimation?.phase]);
-
-  useLayoutEffect(() => {
-    const shell = shellRef.current;
-
-    if (!shell) {
-      return;
-    }
-
-    const nextPositions = new Map<string, RenderedDiePosition>();
-    shell.querySelectorAll<HTMLElement>("[data-die-id]").forEach((element) => {
-      if (element.closest(".bot-drag-preview, .drag-preview, .invalid-return-preview")) {
-        return;
-      }
-
-      const dieId = element.dataset.dieId;
-      const die = dieId ? game.dice.find((candidate) => candidate.id === dieId) : undefined;
-
-      if (!die) {
-        return;
-      }
-
-      const rect = element.getBoundingClientRect();
-      const position = {
-        center: centerOfElement(element),
-        size: Math.min(rect.width, rect.height)
-      };
-      nextPositions.set(die.id, position);
-
-      if (!isOnBoard(die)) {
-        nextPositions.set("tray:" + die.ownerId + ":" + die.value, position);
-      }
-    });
-    renderedDiePositionsForBotDrag.current = nextPositions;
-  }, [game, compactTrayLayout]);
-
 
   useEffect(() => {
     return () => {
@@ -3004,7 +2825,7 @@ function GameScreen({
     setConflictBlockerHighlight(null);
   };
 
-  const showConflictBlockerHighlight = (dieIds: string[]) => {
+  const showConflictBlockerHighlight = (dieIds: string[], row: number, col: number) => {
     if (conflictBlockerHighlightTimer.current !== null) {
       window.clearTimeout(conflictBlockerHighlightTimer.current);
       conflictBlockerHighlightTimer.current = null;
@@ -3022,6 +2843,8 @@ function GameScreen({
     setConflictBlockerHighlight({
       id,
       dieIds: uniqueDieIds,
+      row,
+      col,
       color: CONFLICT_BLOCKER_FEEDBACK_COLOR,
       messageColor: INVALID_MOVE_FEEDBACK_COLOR,
       playerSlot: game.tabletopMode ? tabletopSlotForPlayer(game, activePlayer.id) : undefined
@@ -3029,7 +2852,7 @@ function GameScreen({
     conflictBlockerHighlightTimer.current = window.setTimeout(() => {
       setConflictBlockerHighlight((current) => (current?.id === id ? null : current));
       conflictBlockerHighlightTimer.current = null;
-    }, INVALID_MOVE_ANIMATION_MS);
+    }, animationMs(INVALID_MOVE_ANIMATION_MS));
   };
 
   const showCompletionReward = (reward: QueuedCompletionReward) => {
@@ -3154,7 +2977,7 @@ function GameScreen({
           return null;
         });
       },
-      completionReward.phase === "highlight" ? COMPLETION_HIGHLIGHT_MS : COMPLETION_BONUS_MS
+      animationMs(completionReward.phase === "highlight" ? COMPLETION_HIGHLIGHT_MS : COMPLETION_BONUS_MS)
     );
 
     return () => window.clearTimeout(timer);
@@ -3235,7 +3058,7 @@ function GameScreen({
     }
 
     const updateWinnerCelebration = () => {
-      const tray = document.querySelector<HTMLElement>(`.dice-tray[data-player-id="${winner.id}"]`);
+      const tray = shellRef.current?.querySelector<HTMLElement>(`[data-reroll-anchor-player-id="${winner.id}"] .dice-rail-groove`);
       const trayRect = tray?.getBoundingClientRect();
       const playerSlot = game.tabletopMode ? tabletopSlotForPlayer(game, winner.id) : "bottom";
       const fallbackX = window.innerWidth / 2;
@@ -3294,7 +3117,7 @@ function GameScreen({
     };
   }, [openRerollValue]);
 
-  const commitMode = (mode: ActionMode) => onCommit(setMode(game, mode));
+  const commitMode = (mode: ActionMode) => onSelection(setMode(game, mode));
 
   const handleOpenMenu = () => {
     clearInvalidMovePreview();
@@ -3342,55 +3165,45 @@ function GameScreen({
     die: Die,
     from: ScreenPoint,
     to?: ScreenPoint | null,
-    options: { playerId?: string; returnKind?: InvalidReturnKind; showsInvalidFeedback?: boolean } = {}
+    conflict?: { row: number; col: number; center: ScreenPoint; blockers: string[] }
   ) => {
-    if (invalidMovePreviewTimer.current !== null) {
-      window.clearTimeout(invalidMovePreviewTimer.current);
-    }
-
-    const playerId = options.playerId ?? die.ownerId;
-    const destination = to ?? findRenderedDieCenter(die) ?? findTrayCenter(playerId) ?? {
+    clearInvalidMovePreview();
+    const destination = to ?? findRenderedDieCenter(die) ?? findTrayCenter(die.ownerId) ?? {
       x: from.x,
       y: from.y + window.innerHeight * 0.28
     };
-    const id = invalidMovePreviewId.current + 1;
-    const returnKind = options.returnKind ?? (isOnBoard(die) ? "move" : "place");
-    const showsInvalidFeedback = options.showsInvalidFeedback ?? false;
-    playTableCue(showsInvalidFeedback ? "invalid" : "drop");
-
-    invalidMovePreviewId.current = id;
-    setInvalidMovePreview({
-      id,
+    const start = conflict?.center ?? from;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const preview: InvalidMovePreview = {
+      id: ++invalidMovePreviewId.current,
+      durationMs: reduced ? 1 : animationMs(conflict ? INVALID_MOVE_ANIMATION_MS : INVALID_RETURN_DURATION_MS),
       die,
-      returnKind,
-      showsInvalidFeedback,
-      startX: from.x,
-      startY: from.y,
-      returnX: destination.x - from.x,
-      returnY: destination.y - from.y
-    });
-    invalidMovePreviewTimer.current = window.setTimeout(() => {
-      setInvalidMovePreview((current) => (current?.id === id ? null : current));
-      invalidMovePreviewTimer.current = null;
-    }, showsInvalidFeedback ? INVALID_MOVE_ANIMATION_MS : INVALID_RETURN_DURATION_MS);
-  };
-
-  const showInvalidPlacement = (
-    die: Die,
-    row: number,
-    col: number,
-    returnPath?: { from: ScreenPoint; to: ScreenPoint }
-  ) => {
-    const cell = document.querySelector<HTMLElement>(`.board-cell[data-row="${row}"][data-col="${col}"]`);
-    const from =
-      returnPath?.from ?? (cell ? centerOfElement(cell) : { x: window.innerWidth / 2, y: window.innerHeight / 2 });
-    const to = returnPath?.to ?? findRenderedDieCenter(die) ?? findTrayCenter(activePlayer.id);
-
-    showInvalidMoveReturn(die, from, to, {
-      playerId: activePlayer.id,
-      returnKind: "place",
-      showsInvalidFeedback: true
-    });
+      returnKind: isOnBoard(die) ? "move" : "place",
+      showsInvalidFeedback: Boolean(conflict),
+      startX: start.x,
+      startY: start.y,
+      returnX: destination.x - start.x,
+      returnY: destination.y - start.y
+    };
+    const startReturn = () => {
+      playTableCue("drop");
+      if (conflict) {
+        showConflictBlockerHighlight(conflict.blockers, conflict.row, conflict.col);
+        playTableCue("invalid");
+      }
+      setInvalidMovePreview(preview);
+      invalidMovePreviewTimer.current = window.setTimeout(() => {
+        setInvalidMovePreview(null);
+        invalidMovePreviewTimer.current = null;
+      }, preview.durationMs);
+    };
+    if (conflict && !reduced) {
+      const durationMs = animationMs(INVALID_SET_DOWN_MS);
+      setInvalidMovePreview({ ...preview, durationMs, showsInvalidFeedback: false, setDownFrom: from });
+      invalidMovePreviewTimer.current = window.setTimeout(startReturn, durationMs);
+    } else {
+      startReturn();
+    }
   };
 
   const selectedCountForGroup = (group: DiceValueGroup) =>
@@ -3404,18 +3217,22 @@ function GameScreen({
     group.dice.slice(0, nextCount).forEach((die) => selectedIds.add(die.id));
 
     setHasExplicitRerollSelection(true);
-    onCommit(setSelectedRerollDice(game, [...selectedIds]));
+    onSelection(setSelectedRerollDice(game, [...selectedIds]));
   };
 
   const setRerollDieSelected = (dieId: string, selected: boolean) => {
     if (rerollAnimation || game.mode !== "reroll") return;
     playTableCue("drop");
     const selectedIds = new Set(game.selectedDieIds);
-    if (selected) selectedIds.add(dieId);
-    else selectedIds.delete(dieId);
+    if (selected) {
+      if (opponentRerollTargets.has(dieId)) selectedIds.clear();
+      selectedIds.add(dieId);
+    } else {
+      selectedIds.delete(dieId);
+    }
     setHasExplicitRerollSelection(true);
     setOpenRerollValue(null);
-    onCommit(setSelectedRerollDice(game, [...selectedIds]));
+    onSelection(setSelectedRerollDice(game, [...selectedIds]));
   };
 
   const handleTrayGroup = (group: DiceValueGroup, player: Player) => {
@@ -3438,7 +3255,7 @@ function GameScreen({
         if (nextDie.ownerId === activePlayer.id) setRerollDieSelected(nextDie.id, true);
         else {
           setHasExplicitRerollSelection(true);
-          onCommit(setSelectedRerollDice(game, [nextDie.id]));
+          onSelection(setSelectedRerollDice(game, [nextDie.id]));
         }
       }
       return;
@@ -3449,7 +3266,7 @@ function GameScreen({
     }
 
     playTableCue("pickup");
-    onCommit(selectDie(setMode(game, "place"), group.representativeDie.id));
+    onSelection(selectDie(setMode(game, "place"), group.representativeDie.id));
   };
 
   const handleRerollStackPointerDown = (event: ReactPointerEvent<HTMLElement>, group: DiceValueGroup) => {
@@ -3556,7 +3373,7 @@ function GameScreen({
     }
 
     playTableCue("pickup");
-    onCommit(selectDie(setMode(game, "move"), die.id));
+    onSelection(selectDie(setMode(game, "move"), die.id));
   };
 
   const commitDieToCell = (
@@ -3579,30 +3396,18 @@ function GameScreen({
       return;
     }
 
-    if (isOnBoard(die)) {
-      if (wouldMoveDieConflict(game, die.id, row, col)) {
-        const cell = document.querySelector<HTMLElement>(`.board-cell[data-row="${row}"][data-col="${col}"]`);
-        const from = returnPath?.from ?? (cell ? centerOfElement(cell) : findRenderedDieCenter(die));
-
-        showInvalidMoveReturn(die, from ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 }, returnPath?.to, {
-          returnKind: "move",
-          showsInvalidFeedback: true
+    const moving = isOnBoard(die);
+    const conflict = moving ? wouldMoveDieConflict(game, die.id, row, col) : wouldPlaceDieConflict(game, die.id, row, col);
+    if (conflict) {
+      const cell = shellRef.current?.querySelector<HTMLElement>(`.board-cell[data-row="${row}"][data-col="${col}"]`);
+      if (cell) {
+        const center = centerOfElement(cell);
+        showInvalidMoveReturn(die, returnPath?.from ?? center, returnPath?.to, {
+          row, col, center, blockers: conflictBlockerDieIds(game, die, row, col)
         });
-        showConflictBlockerHighlight(conflictBlockerDieIds(game, die, row, col));
       }
-
-      onCommit(moveDie(game, die.id, row, col));
-      return;
     }
-
-    if (wouldPlaceDieConflict(game, die.id, row, col)) {
-      showInvalidPlacement(die, row, col, returnPath);
-      showConflictBlockerHighlight(conflictBlockerDieIds(game, die, row, col));
-      onCommit(placeDie(game, die.id, row, col));
-      return;
-    }
-
-    onCommit(placeDie(game, die.id, row, col));
+    onCommit(moving ? moveDie(game, die.id, row, col) : placeDie(game, die.id, row, col));
   };
 
   const handleCell = (row: number, col: number) => {
@@ -3703,7 +3508,12 @@ function GameScreen({
     if (!candidate.isDragging) playTableCue("pickup");
     candidate.isDragging = true;
     event.preventDefault();
-    setDragPreview({ die, x: event.clientX, y: event.clientY });
+    const target = game.mode === "reroll" ? null
+      : document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>(".board-cell");
+    setDragPreview({
+      die, x: event.clientX, y: event.clientY,
+      cell: target ? `${target.dataset.row}:${target.dataset.col}` : null
+    });
   };
 
   const handleDiePointerUp = (event: DragPointerEvent) => {
@@ -3808,6 +3618,7 @@ function GameScreen({
       phase: "gathering",
       dice: selectedRerollDice.map((die) => ({ ...die })),
       finalGame,
+      baseGame: game,
       commitOnFinish: true,
       variant: rerollVariantFromKey(rollKey)
     });
@@ -3822,7 +3633,7 @@ function GameScreen({
     setOpenRerollValue(null);
     setHasExplicitRerollSelection(false);
     clearStackLongPress();
-    onCommit(setMode(game, "place"));
+    onSelection(setMode(game, "place"));
   };
 
   const board = (
@@ -3836,6 +3647,7 @@ function GameScreen({
       landingDieId={landingDieId}
       completionReward={completionRewardOverlay}
       conflictBlockerHighlight={conflictBlockerHighlight}
+      dropTarget={dragPreview?.cell ?? null}
       tabletopMode={game.tabletopMode}
       activePlayerColor={activePlayerColor}
       canInteract={canUseTurnControls && game.phase !== "won"}
@@ -3851,25 +3663,20 @@ function GameScreen({
   const renderPlayerTray = (player: Player) => {
     const isActive = player.id === activePlayer.id;
     const isPinnedOnlineTray = Boolean(showOnlinePlayerNames && onlinePlayerId && player.id === onlinePlayerId);
-    const hasOwnRerollSelection = selectedRerollDice.some((die) => die.ownerId === activePlayer.id);
-    const isOpponentRerollTarget = game.opponentRerollEnabled
-      && game.mode === "reroll"
-      && !isActive
-      && !hasOwnRerollSelection;
+    const offBoard = offBoardDice(game, player.id);
+    const trayDice = offBoard.filter((die) => !hiddenTrayDieIds.has(die.id));
+    const isOpponentRerollTarget = trayDice.some((die) => opponentRerollTargets.has(die.id));
     const trayMode = isActive || isOpponentRerollTarget ? game.mode : "place";
-    const trayDice = offBoardDice(game, player.id).filter((die) => !hiddenTrayDieIds.has(die.id));
     const trayGroups = groupDiceByValue(trayDice);
     const disabled = !canUseTurnControls || Boolean(rerollAnimation) || (!isActive && !isOpponentRerollTarget) || game.phase === "won";
     const rerollReady = canUseTurnControls && !rerollAnimation && isActive && game.mode === "reroll" && game.selectedDieIds.length > 0;
     const playerActionCountLabel = isActive
-      ? canUseTurnControls
-        ? trayStatusLabel
-        : onlineWaitingTurnLabel ?? `${activePlayer.name}'s turn`
+      ? actionCountLabel
       : isOpponentRerollTarget
         ? "Choose one die"
       : isPinnedOnlineTray && onlineWaitingTurnLabel
         ? onlineWaitingTurnLabel
-        : "0 actions";
+        : diceLeftLabel(offBoard.length);
     const trayClassName = [
       isActive ? "is-active-player" : "",
       showOnlinePlayerNames ? "is-online-tray" : ""
@@ -3880,6 +3687,7 @@ function GameScreen({
     return (
       <DiceTray
         groups={trayGroups}
+        opponentRerollTargets={isActive ? undefined : opponentRerollTargets}
         selectedIds={canUseTurnControls && (isActive || isOpponentRerollTarget) ? selectedDieIdSet : new Set<string>()}
         player={player}
         mode={trayMode}
@@ -3966,11 +3774,9 @@ function GameScreen({
             hiddenDieId={transientDieId}
             hiddenDieIds={hiddenTrayDieIds}
             showPlayerNames={showOnlinePlayerNames}
-            canReroll={
-              canUseTurnControls
-              && game.mode === "reroll"
-              && !selectedRerollDice.some((die) => die.ownerId === activePlayer.id)
-            }
+            opponentRerollTargets={opponentRerollTargets}
+            rerollingPlayerId={animatedBotRerollPlayer?.id}
+            actionCountLabel={actionCountLabel}
             selectedIds={selectedDieIdSet}
             onGroup={handleTrayGroup}
             onDiePointerDown={handleDiePointerDown}
@@ -3994,14 +3800,18 @@ function GameScreen({
       {rerollTrayVisible ? (
         <FloatingRerollTray
           playerId={rerollTrayPlayerId}
-          playerName={rerollTrayPlayer.name}
+          playerName={(animatedBotRerollPlayer ?? activePlayer).name}
           dice={rerollTrayDice}
           finalDice={rerollAnimation?.finalGame.dice}
           phase={rerollAnimation?.phase}
+          onSettled={() => setRerollAnimation((current) =>
+            current?.phase === "gathering" || current?.phase === "rolling"
+              ? { ...current, phase: "landed" } : current
+          )}
           playerColor={rerollTrayPlayer.color}
           variant={rerollAnimation?.variant ?? 0}
-          launchSide={game.tabletopMode ? tabletopSlotForPlayer(game, rerollTrayPlayer.id) : rerollTrayPlayer.controller?.kind === "bot" ? "top" : "bottom"}
-          tabletopSlot={game.tabletopMode ? tabletopSlotForPlayer(game, rerollTrayPlayer.id) : undefined}
+          launchSide={game.tabletopMode ? tabletopSlotForPlayer(game, activePlayer.id) : activePlayer.id === pinnedTrayPlayer.id ? "bottom" : "top"}
+          tabletopSlot={game.tabletopMode ? tabletopSlotForPlayer(game, activePlayer.id) : undefined}
           canEdit={!rerollAnimation && canUseTurnControls}
           onDieClick={(die) => setRerollDieSelected(die.id, false)}
           onDiePointerDown={handleDiePointerDown}
@@ -4015,7 +3825,7 @@ function GameScreen({
         <OpeningRollTray
           game={game}
           canResolve={canResolveOpeningRoll}
-          onComplete={() => onCommitRef.current(completeOpeningRoll(game))}
+          onComplete={() => onCommitRef.current(completeOpeningRoll(game), game)}
         />
       ) : null}
       {botDragAnimation ? (
@@ -4025,6 +3835,7 @@ function GameScreen({
             {
               left: botDragAnimation.from.x,
               top: botDragAnimation.from.y,
+              animationDuration: `${botDragAnimation.durationMs}ms`,
               width: botDragAnimation.size,
               height: botDragAnimation.size,
               "--bot-drag-x": String(botDragAnimation.to.x - botDragAnimation.from.x) + "px",
@@ -4046,13 +3857,17 @@ function GameScreen({
       {invalidMovePreview ? (
         <>
           <div
-            className={`invalid-return-preview ${
+            key={invalidMovePreview.id}
+            className={`invalid-return-preview ${invalidMovePreview.setDownFrom ? "is-setting-down" : ""} ${
               invalidMovePreview.returnKind === "move" ? "is-board-move" : "is-placement"
             } ${invalidMovePreview.showsInvalidFeedback ? "is-invalid-feedback" : ""}`}
             style={
               {
                 left: invalidMovePreview.startX,
                 top: invalidMovePreview.startY,
+                animationDuration: `${invalidMovePreview.durationMs}ms`,
+                "--set-down-x": `${(invalidMovePreview.setDownFrom?.x ?? invalidMovePreview.startX) - invalidMovePreview.startX}px`,
+                "--set-down-y": `${(invalidMovePreview.setDownFrom?.y ?? invalidMovePreview.startY) - invalidMovePreview.startY}px`,
                 "--invalid-return-x": `${invalidMovePreview.returnX}px`,
                 "--invalid-return-y": `${invalidMovePreview.returnY}px`
               } as CSSProperties
@@ -4070,6 +3885,13 @@ function GameScreen({
 
       {winnerCelebration ? <WinnerCelebration layout={winnerCelebration} onNewGame={handleNewGame} /> : null}
 
+      {onlineSync ? (
+        <OnlineGameBanner
+          status={gameStatusLabel}
+          saving={onlineSync.saving}
+          error={onlineSync.error}
+        />
+      ) : null}
       {children}
     </main>
   );
@@ -4370,6 +4192,10 @@ function TurnStartPrompt({
   );
 }
 
+function diceLeftLabel(count: number): string {
+  return `${count} ${count === 1 ? "die" : "dice"} left`;
+}
+
 function OpponentTrayStrip({
   game,
   pinnedPlayer,
@@ -4377,7 +4203,9 @@ function OpponentTrayStrip({
   hiddenDieId,
   hiddenDieIds,
   showPlayerNames = false,
-  canReroll,
+  opponentRerollTargets,
+  rerollingPlayerId,
+  actionCountLabel,
   selectedIds,
   onGroup,
   onDiePointerDown,
@@ -4391,7 +4219,9 @@ function OpponentTrayStrip({
   hiddenDieId: string | null;
   hiddenDieIds: Set<string>;
   showPlayerNames?: boolean;
-  canReroll: boolean;
+  opponentRerollTargets: ReadonlySet<string>;
+  rerollingPlayerId?: string;
+  actionCountLabel: string;
   selectedIds: Set<string>;
   onGroup: (group: DiceValueGroup, player: Player) => void;
   onDiePointerDown: (event: ReactPointerEvent<HTMLElement>, die: Die) => void;
@@ -4405,9 +4235,19 @@ function OpponentTrayStrip({
     <section className="opponent-tray-zone" aria-label="Other players">
       {opponents.map((player) => {
         const playerIndex = game.players.findIndex((candidate) => candidate.id === player.id) + 1;
+        const offBoard = offBoardDice(game, player.id);
+        const trayDice = offBoard.filter((die) => !hiddenDieIds.has(die.id));
+        const canReroll = trayDice.some((die) => opponentRerollTargets.has(die.id));
+        const isActive = game.phase === "playing" && player.id === activePlayer.id;
+        const isRerolling = rerollingPlayerId === player.id;
+        const status = canReroll ? "Choose one die"
+          : isRerolling ? "Re-rolling"
+          : player.id === game.winnerId ? "Winner"
+          : isActive ? (player.controller?.kind === "bot" ? "Thinking…" : "Their turn")
+          : "";
         const rowClassName = [
           `opponent-tray-row opponent-${player.color}`,
-          player.id === activePlayer.id ? "is-active-player" : ""
+          isActive ? "is-active-player" : ""
         ]
           .filter(Boolean)
           .join(" ");
@@ -4424,22 +4264,27 @@ function OpponentTrayStrip({
               ) : null}
               <span>{showPlayerNames || player.controller?.kind === "bot" ? player.name : `Player ${playerIndex}`}</span>
             </strong>
-            <DiceRail
-              groups={groupDiceByValue(
-                offBoardDice(game, player.id).filter((die) => !hiddenDieIds.has(die.id))
-              )}
-              draggingDieId={hiddenDieId}
-              emptyLabel="No dice"
-              readOnly={!canReroll}
-              disabled={!canReroll}
-              className="opponent-dice-rail"
-              selectedIds={selectedIds}
-              onGroup={(group) => onGroup(group, player)}
-              onDiePointerDown={onDiePointerDown}
-              onDiePointerMove={onDiePointerMove}
-              onDiePointerUp={onDiePointerUp}
-              onDiePointerCancel={onDiePointerCancel}
-            />
+            <div className="opponent-tray-detail">
+              <div className="opponent-tray-summary">
+                {status && <span>{status}</span>}
+                <span>{diceLeftLabel(offBoard.length)}</span>
+                {isActive && !isRerolling && <span>{actionCountLabel}</span>}
+              </div>
+              <DiceRail
+                groups={groupDiceByValue(trayDice)}
+                opponentRerollTargets={opponentRerollTargets}
+                draggingDieId={hiddenDieId}
+                emptyLabel="No dice"
+                readOnly={!canReroll}
+                className="opponent-dice-rail"
+                selectedIds={selectedIds}
+                onGroup={(group) => onGroup(group, player)}
+                onDiePointerDown={onDiePointerDown}
+                onDiePointerMove={onDiePointerMove}
+                onDiePointerUp={onDiePointerUp}
+                onDiePointerCancel={onDiePointerCancel}
+              />
+            </div>
           </article>
         );
       })}
@@ -4457,6 +4302,7 @@ function Board({
   landingDieId,
   completionReward,
   conflictBlockerHighlight,
+  dropTarget,
   tabletopMode = false,
   activePlayerColor,
   canInteract,
@@ -4476,6 +4322,7 @@ function Board({
   landingDieId: string | null;
   completionReward: BoardCompletionReward | null;
   conflictBlockerHighlight: ConflictBlockerHighlight | null;
+  dropTarget: string | null;
   tabletopMode?: boolean;
   activePlayerColor?: string;
   canInteract: boolean;
@@ -4519,6 +4366,7 @@ function Board({
             col === 0 || col === 2 || col === 4 ? "thick-left" : "",
             row === 5 ? "thick-bottom" : "",
             col === 5 ? "thick-right" : "",
+            dropTarget === key ? "is-drop-target" : "",
             conflictCells.has(key) ? "has-conflict" : ""
           ]
             .filter(Boolean)
@@ -4585,7 +4433,11 @@ function Board({
               conflictBlockerHighlight.playerSlot ? `faces-${conflictBlockerHighlight.playerSlot}` : ""
             }`}
             key={`${conflictBlockerHighlight.id}-message`}
-            style={{ "--completion-color": conflictBlockerHighlight.messageColor } as CSSProperties}
+            style={{
+              "--completion-color": conflictBlockerHighlight.messageColor,
+              "--conflict-col": conflictBlockerHighlight.col,
+              "--conflict-row": conflictBlockerHighlight.row
+            } as CSSProperties}
             role="status"
             aria-live="polite"
           >
@@ -4622,7 +4474,6 @@ function OpeningRollTray({
   const [roundIndex, setRoundIndex] = useState(0);
   const [settled, setSettled] = useState(false);
   const [position, setPosition] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
-  const completedKey = useRef<string | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const openingRoll = game.openingRoll;
@@ -4656,7 +4507,6 @@ function OpeningRollTray({
   useEffect(() => {
     setRoundIndex(0);
     setSettled(false);
-    completedKey.current = null;
   }, [game.seed]);
 
   useLayoutEffect(() => {
@@ -4686,19 +4536,22 @@ function OpeningRollTray({
       return;
     }
 
-    const timer = window.setTimeout(() => {
+    let retryDelay = 2000;
+    let timer: number;
+    const finishRound = () => {
       if (!isFinalRound) {
         setRoundIndex((current) => current + 1);
         setSettled(false);
         return;
       }
 
-      const key = `${game.seed}:${openingRoll?.winnerPlayerId ?? "unknown"}`;
-      if (canResolve && completedKey.current !== key) {
-        completedKey.current = key;
-        onCompleteRef.current();
-      }
-    }, 1050);
+      if (!canResolve) return;
+      // A successful resolution leaves this screen. A lost or rejected write may leave the same opening on screen.
+      timer = window.setTimeout(finishRound, retryDelay);
+      retryDelay = Math.min(15000, retryDelay * 2);
+      onCompleteRef.current();
+    };
+    timer = window.setTimeout(finishRound, animationMs(1050));
 
     return () => window.clearTimeout(timer);
   }, [canResolve, game.seed, isFinalRound, openingRoll?.winnerPlayerId, round, settled]);
@@ -4764,6 +4617,7 @@ function OpeningRollTray({
   );
 }
 function FloatingRerollTray({
+  onSettled,
   playerId,
   playerName,
   dice,
@@ -4785,6 +4639,7 @@ function FloatingRerollTray({
   dice: Die[];
   finalDice?: Die[];
   phase?: RerollAnimationPhase;
+  onSettled: () => void;
   playerColor: PlayerColor;
   variant: number;
   launchSide: "top" | "right" | "bottom" | "left";
@@ -4976,6 +4831,7 @@ function FloatingRerollTray({
               variant={variant}
               launchSide={launchSide}
               onSettledCenters={setLandedCentersByDieId}
+              onSettled={onSettled}
             />
           </Suspense>
         ) : dice.map((die, index) => (
@@ -5012,6 +4868,7 @@ function FloatingRerollTray({
 
 function DiceTray({
   groups,
+  opponentRerollTargets,
   selectedIds,
   player,
   mode,
@@ -5042,6 +4899,7 @@ function DiceTray({
   onDiePointerCancel
 }: {
   groups: DiceValueGroup[];
+  opponentRerollTargets?: ReadonlySet<string>;
   selectedIds: Set<string>;
   player: Player;
   mode: ActionMode;
@@ -5082,9 +4940,7 @@ function DiceTray({
       <div className="tray-control-row">
         <div className="tray-dice-column">
           <div
-            className={`tray-status-row ${mode === "reroll" ? "is-reroll-message" : ""} ${
-              showPlayerName ? "has-player-name" : ""
-            }`}
+            className={`tray-status-row ${showPlayerName ? "has-player-name" : ""}`}
             aria-live="polite"
           >
             {showPlayerName ? (
@@ -5099,6 +4955,7 @@ function DiceTray({
           </div>
           <DiceRail
             groups={groups}
+            opponentRerollTargets={opponentRerollTargets}
             selectedIds={selectedIds}
             draggingDieId={draggingDieId}
             emptyLabel={mode === "reroll" ? "All dice are in the re-roll tray." : "All dice are on the board."}
@@ -5142,6 +4999,7 @@ function DiceTray({
 
 function DiceRail({
   groups,
+  opponentRerollTargets,
   selectedIds,
   draggingDieId,
   emptyLabel,
@@ -5162,6 +5020,7 @@ function DiceRail({
   onDiePointerCancel
 }: {
   groups: DiceValueGroup[];
+  opponentRerollTargets?: ReadonlySet<string>;
   selectedIds?: Set<string>;
   draggingDieId?: string | null;
   emptyLabel: string;
@@ -5264,8 +5123,9 @@ function DiceRail({
         const selected = selectedCount > 0;
         const displayCount = rerollMode ? group.count : dice.length;
         const multiplier = displayCount > 1 ? displayCount : undefined;
+        const eligibleOpponentDie = opponentRerollTargets && dice.find((die) => opponentRerollTargets.has(die.id));
 
-        if (readOnly || !onGroup || !onDiePointerDown || !onDiePointerMove || !onDiePointerUp || !onDiePointerCancel) {
+        if (readOnly || (opponentRerollTargets && !eligibleOpponentDie) || !onGroup || !onDiePointerDown || !onDiePointerMove || !onDiePointerUp || !onDiePointerCancel) {
           return (
             <span className="rail-value-slot" data-dice-value-slot={value} key={value}>
               <span className="rail-die is-readonly">
@@ -5278,11 +5138,11 @@ function DiceRail({
         const pickerOpen = rerollMode && group.count > 1 && openRerollValue === group.value && onSetRerollCount;
 
         return (
-          <span className="rail-value-slot" data-dice-value-slot={value} key={value}>
+          <span className={`rail-value-slot${eligibleOpponentDie ? " is-opponent-reroll-target" : ""}`} data-dice-value-slot={value} key={value}>
             <span className={`rail-stack ${pickerOpen ? "has-picker" : ""}`}>
               <button
                 aria-label={
-                  rerollMode
+                  eligibleOpponentDie ? `Select opponent die showing ${value} to re-roll` : rerollMode
                     ? `${group.value}, ${selectedCount} of ${group.count} selected to reroll`
                     : `${group.value}`
                 }
@@ -5296,7 +5156,7 @@ function DiceRail({
                     ? undefined
                     : rerollMode && onRerollStackPointerDown
                       ? onRerollStackPointerDown(event, group)
-                      : onDiePointerDown(event, representativeDie)
+                      : onDiePointerDown(event, eligibleOpponentDie ?? representativeDie)
                 }
                 onPointerMove={
                   disabled ? undefined : rerollMode && onRerollStackPointerMove ? onRerollStackPointerMove : onDiePointerMove
@@ -5315,7 +5175,7 @@ function DiceRail({
                   disabled ? undefined : rerollMode && onRerollStackPointerCancel ? onRerollStackPointerCancel : undefined
                 }
               >
-                <DieFace die={representativeDie} selected={selected} compact multiplier={multiplier} />
+                <DieFace die={eligibleOpponentDie ?? representativeDie} selected={selected} compact multiplier={multiplier} />
               </button>
             </span>
           </span>
@@ -5389,6 +5249,7 @@ function MenuOverlay({
         <img src={logoUrl} alt="Disuko" />
         <h2 id="menu-title">Game menu</h2>
         <SoundToggle />
+        <AnimationSpeedControl />
         <p>
           Fill rows, columns, the six 2x3 boxes, and value sets to earn extra actions. Duplicates
           remain until challenged.

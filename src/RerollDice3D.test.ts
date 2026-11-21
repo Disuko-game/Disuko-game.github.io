@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Euler, Quaternion, Vector3 } from "three";
 import type { DiceValue } from "./game/types";
 import { REROLL_GATHER_DURATION_MS } from "./game/rerollTumbles";
+import { rollSampleTime } from "./animationSpeed";
 import {
   DIE_EDGE_RADIUS,
   DIE_RENDER_SIZE,
@@ -25,6 +26,12 @@ const FACE_NORMAL_BY_VALUE: Record<DiceValue, Vector3> = {
 };
 
 describe("3D reroll final orientation", () => {
+  it("preserves the reroll gather and plays the recorded throw at double speed", () => {
+    expect(rollSampleTime(260, REROLL_GATHER_DURATION_MS)).toBe(260);
+    expect(rollSampleTime(520, REROLL_GATHER_DURATION_MS)).toBe(520);
+    expect(rollSampleTime(520 + 2040, REROLL_GATHER_DURATION_MS)).toBe(4600);
+    expect(rollSampleTime(1800, 0)).toBe(3600);
+  });
   it("uses rounded glossy-plastic proportions with restrained pip depth", () => {
     expect(DIE_RENDER_SIZE).toBeGreaterThanOrEqual(1);
     expect(DIE_RENDER_SIZE).toBeLessThanOrEqual(1.1);

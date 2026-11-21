@@ -496,12 +496,36 @@ p {
 }
 
 .opponent-tray-row strong {
+  max-width: clamp(4.6rem, 19vw, 6rem);
+  overflow: hidden;
   color: var(--opponent-color);
   font-size: clamp(0.92rem, 3vw, 1.12rem);
   font-weight: 950;
   line-height: 1;
   text-shadow: 0 0.08rem 0 rgba(0, 0, 0, 0.44);
   white-space: nowrap;
+}
+
+.opponent-tray-row strong > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.opponent-tray-detail {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+}
+
+.opponent-tray-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  column-gap: 0.5rem;
+  color: var(--cream);
+  font-size: clamp(0.68rem, 2.35vw, 0.8rem);
+  font-weight: 700;
+  line-height: 1.15;
 }
 
 .player-name-stack {
@@ -652,8 +676,8 @@ p {
     0 0 0.45rem color-mix(in srgb, var(--completion-color), white 28%),
     0 0 1.35rem color-mix(in srgb, var(--completion-color), transparent 22%);
   pointer-events: none;
-  animation: completionTraceClockwise 780ms ease-out both;
-  animation-delay: var(--completion-trace-delay, 0ms);
+  animation: completionTraceClockwise calc(780ms / var(--animation-speed, 1)) ease-out both;
+  animation-delay: calc(var(--completion-trace-delay, 0ms) / var(--animation-speed, 1));
 }
 
 .completion-highlight-segment.is-dice-outline {
@@ -692,7 +716,7 @@ p {
     0 0 1.4rem color-mix(in srgb, var(--completion-color), white 18%);
   pointer-events: none;
   transform: translate(-50%, -50%) rotate(var(--reward-facing-rotate));
-  animation: completionBonusPop 980ms cubic-bezier(0.2, 0.86, 0.22, 1) both;
+  animation: completionBonusPop calc(980ms / var(--animation-speed, 1)) cubic-bezier(0.2, 0.86, 0.22, 1) both;
 }
 
 .completion-bonus-pop.faces-top {
@@ -1164,18 +1188,18 @@ p {
 
 
 .floating-reroll-tray.is-gathering .reroll-tray-die {
-  animation: rerollDieGather 520ms cubic-bezier(0.2, 0.82, 0.3, 1) both;
-  animation-delay: calc(var(--reroll-die-index) * -18ms);
+  animation: rerollDieGather calc(520ms / var(--animation-speed, 1)) cubic-bezier(0.2, 0.82, 0.3, 1) both;
+  animation-delay: calc(var(--reroll-die-index) * -18ms / var(--animation-speed, 1));
 }
 
 .floating-reroll-tray.is-rolling .reroll-tray-die {
-  animation: rerollDieTumble 360ms ease-in-out infinite;
-  animation-delay: calc(var(--reroll-die-index) * -54ms);
+  animation: rerollDieTumble calc(360ms / var(--animation-speed, 1)) ease-in-out infinite;
+  animation-delay: calc(var(--reroll-die-index) * -54ms / var(--animation-speed, 1));
 }
 
 .floating-reroll-tray.is-landed .reroll-tray-die {
-  animation: rerollDieLand 260ms cubic-bezier(0.18, 0.9, 0.3, 1.25) both;
-  animation-delay: calc(var(--reroll-die-index) * -10ms);
+  animation: rerollDieLand calc(260ms / var(--animation-speed, 1)) cubic-bezier(0.18, 0.9, 0.3, 1.25) both;
+  animation-delay: calc(var(--reroll-die-index) * -10ms / var(--animation-speed, 1));
 }
 
 .floating-reroll-tray.is-return-preparing,
@@ -1193,7 +1217,7 @@ p {
 }
 
 .floating-reroll-tray.is-returning .reroll-tray-die {
-  animation: rerollDieReturn 560ms cubic-bezier(0.28, 0.72, 0.22, 1) both;
+  animation: rerollDieReturn calc(560ms / var(--animation-speed, 1)) cubic-bezier(0.28, 0.72, 0.22, 1) both;
   animation-delay: 0ms;
   will-change: transform;
 }
@@ -1261,11 +1285,6 @@ p {
   justify-self: end;
   min-width: 0;
   text-align: right;
-}
-
-.tray-status-row.is-reroll-message {
-  justify-items: start;
-  padding-left: 0.12rem;
 }
 
 .tray-player-name {
@@ -1732,12 +1751,21 @@ p {
   z-index: 22;
   pointer-events: none;
   transform: translate(-50%, -50%) scale(1.08);
-  animation: returnDie 560ms cubic-bezier(0.24, 0.8, 0.26, 1) both;
+  animation: returnDie calc(560ms / var(--animation-speed, 1)) cubic-bezier(0.24, 0.8, 0.26, 1) both;
+}
+
+.invalid-return-preview.is-setting-down {
+  animation: setDownDie calc(200ms / var(--animation-speed, 1)) ease-out both;
+}
+
+@keyframes setDownDie {
+  from { transform: translate(calc(-50% + var(--set-down-x)), calc(-50% + var(--set-down-y))) scale(1.12); }
+  to { transform: translate(-50%, -50%) scale(1); }
 }
 
 .invalid-return-preview.is-invalid-feedback {
   animation-name: invalidReturn;
-  animation-duration: 2160ms;
+  animation-duration: calc(2160ms / var(--animation-speed, 1));
 }
 
 .invalid-return-preview.is-invalid-feedback.is-board-move {
@@ -1790,7 +1818,7 @@ p {
     0 0 0.2rem color-mix(in srgb, var(--confetti-color), transparent 42%);
   opacity: 0;
   transform: translate3d(var(--confetti-start-x), var(--confetti-start-y), 0) rotate(0deg);
-  animation: winnerConfettiFall var(--confetti-duration) cubic-bezier(0.2, 0.72, 0.3, 1) var(--confetti-delay) both;
+  animation: winnerConfettiFall calc(var(--confetti-duration) / var(--animation-speed, 1)) cubic-bezier(0.2, 0.72, 0.3, 1) calc(var(--confetti-delay) / var(--animation-speed, 1)) both;
 }
 
 .winner-panel {
@@ -1815,7 +1843,7 @@ p {
   padding: 1rem;
   pointer-events: auto;
   transform: rotate(var(--winner-facing-rotate));
-  animation: winnerPanelPop 220ms ease-out both;
+  animation: winnerPanelPop calc(220ms / var(--animation-speed, 1)) ease-out both;
 }
 
 .winner-panel.faces-top {
@@ -1891,7 +1919,7 @@ p {
     0 0.9rem 1.35rem rgba(0, 0, 0, 0.36),
     0 0 0.85rem color-mix(in srgb, var(--turn-color), transparent 58%);
   padding: 1rem;
-  animation: turnStartPop 160ms ease-out both;
+  animation: turnStartPop calc(160ms / var(--animation-speed, 1)) ease-out both;
 }
 
 .turn-start-card strong {
@@ -1946,6 +1974,32 @@ p {
 
 .menu-panel {
   animation: floatIn 180ms ease-out both;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.animation-speed-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: #fff3c9;
+  font-weight: 700;
+}
+
+.menu-panel .animation-speed-control {
+  margin-block: 0.75rem;
+}
+
+.animation-speed-control select {
+  width: auto;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.65rem;
+  color: #fff3c9;
+  background-color: #482410;
+  border: 1px solid #aa7b48;
+  border-radius: 0.5rem;
+  font: inherit;
 }
 
 .rules-grid {
@@ -3331,11 +3385,11 @@ select:focus-visible {
 }
 
 .board-cell > .die-face.is-landing {
-  animation: dieLand 420ms cubic-bezier(0.18, 0.9, 0.3, 1.2) both;
+  animation: dieLand calc(420ms / var(--animation-speed, 1)) cubic-bezier(0.18, 0.9, 0.3, 1.2) both;
 }
 
 .game-shell.is-pc-turn .game-status-pill {
-  animation: pcThinkingPulse 1.15s ease-in-out infinite;
+  animation: pcThinkingPulse calc(1.15s / var(--animation-speed, 1)) ease-in-out infinite;
 }
 
 .bot-drag-preview {
@@ -3346,7 +3400,7 @@ select:focus-visible {
   pointer-events: none;
   transform: translate(-50%, -50%);
   filter: drop-shadow(0 0.72rem 0.72rem rgba(0, 0, 0, 0.42));
-  animation: pcDragDie 620ms cubic-bezier(0.2, 0.82, 0.3, 1) both;
+  animation: pcDragDie calc(1150ms / var(--animation-speed, 1)) ease-in-out both;
 }
 
 .bot-drag-preview .die-face {
@@ -3356,10 +3410,16 @@ select:focus-visible {
 
 @keyframes pcDragDie {
   0% {
-    transform: translate(-50%, -50%) scale(1) rotate(-3deg);
+    transform: translate(-50%, -50%);
   }
-  78% {
-    transform: translate(calc(-50% + var(--bot-drag-x)), calc(-50% + var(--bot-drag-y))) scale(1.06) rotate(2deg);
+  18% {
+    transform: translate(-50%, calc(-50% - 0.75rem)) scale(1.13) rotate(-3deg);
+  }
+  51% {
+    transform: translate(calc(-50% + var(--bot-drag-x) * 0.5), calc(-50% + var(--bot-drag-y) * 0.5 - 1.6rem)) scale(1.18);
+  }
+  78%, 84% {
+    transform: translate(calc(-50% + var(--bot-drag-x)), calc(-50% + var(--bot-drag-y) - 0.75rem)) scale(1.12) rotate(2deg);
   }
   100% {
     transform: translate(calc(-50% + var(--bot-drag-x)), calc(-50% + var(--bot-drag-y))) scale(1) rotate(0);
@@ -3606,6 +3666,11 @@ select:focus-visible {
     0 0.05rem 0 rgba(255, 222, 170, 0.16);
 }
 
+.rail-value-slot.is-opponent-reroll-target {
+  outline: 2px solid #fff0ae;
+  outline-offset: -1px;
+}
+
 .opponent-dice-rail {
   min-height: var(--opponent-rail-min-height, clamp(2.85rem, 11vw, 3.5rem));
   padding: 0.22rem clamp(0.22rem, 1.2vw, 0.38rem);
@@ -3838,6 +3903,18 @@ select:focus-visible {
 
 .board-grid > .board-cell {
   border: 0;
+}
+
+.board-grid > .board-cell.is-drop-target {
+  box-shadow: inset 0 0 0 0.17rem #fff2be;
+  background-color: rgb(255 242 190 / 30%);
+}
+
+.board-grid > .conflict-message-pop {
+  left: clamp(21%, calc((var(--conflict-col) + 0.5) * 100% / 6), 79%);
+  top: clamp(9%, calc((var(--conflict-row) + 0.2) * 100% / 6), 91%);
+  min-width: max-content;
+  font-size: clamp(0.85rem, 3vw, 1.5rem);
 }
 
 /* Let die badges escape the slot and render above the body-level live dice canvas. */
