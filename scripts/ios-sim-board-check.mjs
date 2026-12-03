@@ -34,7 +34,15 @@ async function capture(name) {
 async function clickButton(text) {
   const button = await driver.wait(until.elementLocated(By.xpath(`//button[contains(normalize-space(.), "${text}")]`)), 60_000);
   await driver.wait(until.elementIsVisible(button), 30_000);
-  await button.click();
+  // Native WebDriver taps do not reach the page in Simulator Safari; synthesize the tap.
+  await driver.executeScript(`
+    const target = arguments[0];
+    const rect = target.getBoundingClientRect();
+    const init = { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "touch", isPrimary: true,
+      clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2 };
+    target.dispatchEvent(new PointerEvent("pointerdown", init));
+    target.dispatchEvent(new PointerEvent("pointerup", init));
+    target.click();`, button);
 }
 
 const report = {};
