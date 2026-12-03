@@ -118,6 +118,16 @@ describe("Disuko multiplayer mapping", () => {
     expect(optimistic?.finished_at).not.toBeNull();
   });
 
+  it("marks a drawn game finished", () => {
+    const game = newGame({ skipOpeningRoll: true, playerCount: 2, seed: "draw" });
+    const drawnGame: GameState = { ...game, phase: "draw", winnerId: undefined };
+    const optimistic = optimisticRoomAfterGameCommit(room(game), roomPlayers(), "profile-1", drawnGame);
+
+    expect(optimistic?.status).toBe("finished");
+    expect(optimistic?.turn_profile_id).toBe("profile-1");
+    expect(optimistic?.finished_at).not.toBeNull();
+  });
+
   it("labels current rooms by async turn state", () => {
     const game = newGame({ skipOpeningRoll: true, playerCount: 2, seed: "current-rooms" });
     const playingRoom = room(game);

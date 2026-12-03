@@ -16,27 +16,9 @@
     <link rel="icon" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>Disuko</title>
-    <style>
-      html,
-      body,
-      #root {
-        width: 100%;
-        min-height: 100%;
-        margin: 0;
-        background: #5a2b13;
-      }
-
-      .boot-loader {
-        position: fixed;
-        inset: 0;
-        z-index: 9999;
-        display: grid;
-        place-items: center;
-        background: linear-gradient(180deg, #8a451d 0%, #5b2b12 46%, #35160a 100%);
-      }
-
-      .boot-loader img { width: min(72vw, 22rem); }
-    </style>
+    <link rel="preload" as="image" href="./src/assets/loading-dice.webp" />
+    <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="stylesheet" href="./src/menuPages.css" />
     <!-- branch-root-fallback:start -->
     <script>
       window.__DISUKO_DEV__ = ["localhost", "127.0.0.1", "::1"].includes(
@@ -44,20 +26,33 @@
       );
 
       if (!window.__DISUKO_DEV__) {
+        // Static branch hosting serves the game's public assets from the public directory.
+        const walnut = new URL("./public/textures/dark-walnut-table.png", document.baseURI);
+        document.documentElement.style.setProperty("--walnut-table-texture", `url("${walnut.href}")`);
+        const maple = new URL("./public/textures/pale-maple-board.png", document.baseURI);
+        document.documentElement.style.setProperty("--maple-panel-texture", `url("${maple.href}")`);
         const stylesheet = document.createElement("link");
         stylesheet.rel = "stylesheet";
         stylesheet.crossOrigin = "";
         stylesheet.href = "./assets/index-D-xpN6yV.css";
-        document.head.appendChild(stylesheet);
+        document.head.prepend(stylesheet);
       }
     </script>
     <!-- branch-root-fallback:end -->
   </head>
   <body>
     <div id="root">
-      <div class="boot-loader" aria-label="Loading Disuko">
-        <img src="./logo.png" alt="Disuko" />
-      </div>
+      <main class="splash-screen" aria-label="Loading Disuko">
+        <div class="splash-mark">
+          <img src="/logo.png" alt="Disuko" width="1536" height="1024" fetchpriority="high" />
+        </div>
+        <div class="splash-dice" aria-hidden="true">
+          <span class="splash-die"></span>
+          <span class="splash-die"></span>
+          <span class="splash-die"></span>
+          <span class="splash-die"></span>
+        </div>
+      </main>
     </div>
     <script type="module" src="/src/main.tsx" data-dev-entry></script>
     <!-- branch-root-fallback:start -->

@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     host: "0.0.0.0",
     strictPort: true,
+    watch: { ignored: ["**/quest/**"] },
     hmr: {
       protocol: "ws",
       host: "localhost",

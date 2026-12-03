@@ -1,7 +1,9 @@
+import { Capacitor } from "@capacitor/core";
+
 export function registerServiceWorker(): void {
   const localDevHost = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
 
-  if (!("serviceWorker" in navigator)) {
+  if (Capacitor.isNativePlatform() || !("serviceWorker" in navigator)) {
     return;
   }
 

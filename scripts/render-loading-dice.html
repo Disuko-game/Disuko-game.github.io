@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Render Disuko loading dice</title>
+  <!-- Run npm run dev, open /scripts/render-loading-dice.html and save the sheet in src/assets/. -->
+  <p><a id="download" download="loading-dice.webp">Rendering dice…</a></p>
+  <canvas id="sheet" style="max-width: 100%"></canvas>
+  <script type="module">
+    import * as THREE from "three";
+    import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+    import { createDieGeometry, createDieFaceResources, finalDieQuaternion } from "../src/RerollDice3D.tsx";
+
+    const colors = ["blue", "red", "green", "yellow"];
+    const values = [1, 2, 3, 6, 5, 4];
+    const framesPerRoll = 6;
+    const columns = values.length * framesPerRoll + 1;
+    const tile = 96;
+    const sheet = document.querySelector("#sheet");
+    sheet.width = columns * tile;
+    sheet.height = colors.length * tile;
+    const context = sheet.getContext("2d");
+    context.imageSmoothingQuality = "high";
+
+    // Mirror the live board's warm key, cool fill, and restrained reflections.
+    const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+    renderer.setSize(tile * 2, tile * 2);
+    renderer.setClearColor(0, 0);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.82;
+    const scene = new THREE.Scene();
+    const environment = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const environmentMap = pmrem.fromScene(environment, 0.03);
+    scene.environment = environmentMap.texture;
+    scene.environmentIntensity = 0.11;
+    scene.add(new THREE.HemisphereLight(0xfff4dc, 0x301507, 0.72));
+    const key = new THREE.DirectionalLight(0xffeed0, 2.35);
+    key.position.set(4.6, 8.8, -4.6);
+    const fill = new THREE.DirectionalLight(0x91b8e8, 0.2);
+    fill.position.set(-4.5, 3.2, 4.2);
+    scene.add(key, fill);
+    const softbox = new THREE.RectAreaLight(0xfff4df, 4.4, 4.8, 1.15);
+    softbox.position.set(3.8, 5.8, -3.8);
+    softbox.lookAt(0, 0.25, 0);
+    const rim = new THREE.RectAreaLight(0xb9d7ff, 1.25, 1.1, 3.8);
+    rim.position.set(-4.2, 3.2, 3.1);
+    rim.lookAt(0, 0.3, 0);
+    scene.add(softbox, rim);
+
+    const camera = new THREE.OrthographicCamera(-0.85, 0.85, 0.85, -0.85, 0.1, 20);
+    camera.position.set(1.2, 7, 2.8);
+    camera.lookAt(0, 0, 0);
+    const geometry = createDieGeometry();
+    for (const [row, color] of colors.entries()) {
+      const resources = createDieFaceResources(color);
+      const die = new THREE.Mesh(geometry, resources.materials);
+      const start = values.indexOf(row + 1);
+      scene.add(die);
+      for (let column = 0; column < columns; column++) {
+        const face = start + Math.floor(column / framesPerRoll);
+        const from = finalDieQuaternion(values[face % values.length], 0, 0);
+        const to = finalDieQuaternion(values[(face + 1) % values.length], 0, 0);
+        const fraction = (column % framesPerRoll) / framesPerRoll;
+        die.quaternion.slerpQuaternions(from, to, fraction);
+        die.position.z = -0.055 * Math.sin(Math.PI * fraction);
+        renderer.render(scene, camera);
+        context.drawImage(renderer.domElement, column * tile, row * tile, tile, tile);
+      }
+      scene.remove(die);
+      resources.dispose();
+    }
+    geometry.dispose();
+    environmentMap.dispose();
+    environment.dispose();
+    pmrem.dispose();
+    renderer.dispose();
+    sheet.toBlob(blob => {
+      const download = document.querySelector("#download");
+      download.href = URL.createObjectURL(blob);
+      download.textContent = "Save loading-dice.webp";
+    }, "image/webp", 0.82);
+  </script>
+</html>

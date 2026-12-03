@@ -135,16 +135,7 @@ export default function RerollDice3D({
     camera.lookAt(0, 0.1, 0);
 
     scene.add(new THREE.HemisphereLight(0xfff4dc, 0x301507, 0.62));
-    const keyLight = new THREE.DirectionalLight(0xffeed0, 2.35);
-    keyLight.position.set(4.6, 8.8, -4.6);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.left = -7;
-    keyLight.shadow.camera.right = 7;
-    keyLight.shadow.camera.top = 5;
-    keyLight.shadow.camera.bottom = -5;
-    keyLight.shadow.bias = -0.0008;
-    scene.add(keyLight);
+    scene.add(createRollKeyLight());
 
     const fillLight = new THREE.DirectionalLight(0x91b8e8, 0.2);
     fillLight.position.set(-4.5, 3.2, 4.2);
@@ -161,7 +152,7 @@ export default function RerollDice3D({
     stripRim.lookAt(0, 0.3, 0);
     scene.add(stripRim);
 
-    const floorGeometry = new THREE.PlaneGeometry(11.2, 11.2);
+    const floorGeometry = new THREE.PlaneGeometry(14, 14);
     const floorMaterial = new THREE.ShadowMaterial({
       color: 0x4f260c,
       opacity: 0.18,
@@ -399,6 +390,21 @@ export function launchRotationForSide(side: "top" | "right" | "bottom" | "left")
   if (side === "left") return -Math.PI / 2;
   if (side === "right") return Math.PI / 2;
   return 0;
+}
+
+export function createRollKeyLight(): THREE.DirectionalLight {
+  const light = new THREE.DirectionalLight(0xffeed0, 2.35);
+  light.position.set(4.6, 8.8, -4.6);
+  light.castShadow = true;
+  light.shadow.mapSize.set(1024, 1024);
+  const camera = light.shadow.camera;
+  // Fit the airborne dice and tray corners. Bias scales with this camera's depth range.
+  camera.left = camera.bottom = -8;
+  camera.right = camera.top = 8;
+  camera.far = 24;
+  camera.updateProjectionMatrix();
+  light.shadow.bias = -0.00015;
+  return light;
 }
 
 export function createShadowTexture(): THREE.CanvasTexture {

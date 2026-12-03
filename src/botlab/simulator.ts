@@ -105,7 +105,7 @@ export function simulateGame(game: ScheduledGame, limits: SimulationLimits = {})
     }
     if (terminationReason === "action-cap" || terminationReason === "total-action-cap" || terminationReason === "repeated-state") break;
   }
-  if (stalled && state.phase !== "won" && terminationReason === "won") terminationReason = "stalled";
+  if (stalled && state.phase === "playing" && terminationReason === "won") terminationReason = "stalled";
 
   const winnerSeat = state.winnerId ? state.players.findIndex((player) => player.id === state.winnerId) : undefined;
   const durationMs = performance.now() - started;
@@ -133,7 +133,7 @@ export function simulateGame(game: ScheduledGame, limits: SimulationLimits = {})
     actions: totalActions,
     metrics,
     durationMs,
-    terminationReason: state.phase === "won" ? "won" : terminationReason,
+    terminationReason: state.phase === "won" ? "won" : state.phase === "draw" ? "draw" : terminationReason,
     actionLog: game.trace ? actionLog : undefined,
     traceTruncated: game.trace ? traceTruncated : undefined,
     finalState: game.trace ? state : undefined

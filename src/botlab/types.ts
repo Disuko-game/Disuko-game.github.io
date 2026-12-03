@@ -114,7 +114,7 @@ export interface GameResult {
   actions: number;
   metrics: GameMetrics;
   durationMs: number;
-  terminationReason: "won" | "turn-cap" | "action-cap" | "total-action-cap" | "repeated-state" | "runtime-cap" | "stalled";
+  terminationReason: "won" | "draw" | "turn-cap" | "action-cap" | "total-action-cap" | "repeated-state" | "runtime-cap" | "stalled";
   traceTruncated?: boolean;
   actionLog?: ActionRecord[];
   finalState?: GameState;

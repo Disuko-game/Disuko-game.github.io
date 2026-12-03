@@ -842,6 +842,10 @@ function evaluateState(state: GameState, rootPlayerId: string): number {
 }
 
 function terminalStateScore(state: GameState, rootPlayerId: string): number | null {
+  if (state.phase === "draw") {
+    return 0;
+  }
+
   if (state.phase !== "won") {
     return null;
   }

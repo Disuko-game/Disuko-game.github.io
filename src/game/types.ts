@@ -13,7 +13,7 @@ export type PlayerController =
   | { kind: "human" }
   | { kind: "bot"; difficulty: BotDifficulty };
 export type ActionMode = "place" | "move" | "reroll" | "challenge";
-export type GamePhase = "opening" | "playing" | "won";
+export type GamePhase = "opening" | "playing" | "won" | "draw";
 export type CompletionKind = "row" | "column" | "box" | "value";
 export type ConflictKind = "row" | "column" | "box";
 export type LastActionType = "place" | "move" | "reroll" | "challenge" | "pass";

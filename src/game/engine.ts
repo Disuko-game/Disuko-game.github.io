@@ -441,6 +441,7 @@ export function challengeViolation(state: GameState, targetDieId?: string): Game
         conflictDieIds: [...conflictDieIds]
       };
       next.message = `${offender?.name ?? "A player"} returned the challenged die. ${currentPlayer(next).name} is up.`;
+      settleDraw(next);
       return next;
     }
   }
@@ -448,10 +449,118 @@ export function challengeViolation(state: GameState, targetDieId?: string): Game
   return resolveLateChallenge(next, [...conflictDieIds]);
 }
 
+export function isGameOver(state: Pick<GameState, "phase">): boolean {
+  return state.phase === "won" || state.phase === "draw";
+}
+
+/** Upper bound on board layouts explored before a position is assumed playable. */
+const DRAW_SEARCH_STATE_LIMIT = 50_000;
+
+/**
+ * A position is drawn when every player is down to their last die and no
+ * sequence of legal board moves can ever open a space that accepts a die.
+ * Tray dice can be rerolled to any value, so a space is playable as soon as
+ * any value fits it.
+ */
+export function isDrawPosition(state: GameState): boolean {
+  if (state.phase !== "playing") {
+    return false;
+  }
+
+  if (state.players.some((player) => remainingDiceCount(state, player.id) !== 1)) {
+    return false;
+  }
+
+  // A conflict can still be challenged off the board, which reopens the game.
+  if (detectConflicts(state).length > 0) {
+    return false;
+  }
+
+  const start = new Array<number>(BOARD_SIZE * BOARD_SIZE).fill(0);
+  state.dice.forEach((die) => {
+    if (die.row !== null && die.col !== null) {
+      start[die.row * BOARD_SIZE + die.col] = die.value;
+    }
+  });
+
+  const seen = new Set<string>([start.join("")]);
+  const queue: number[][] = [start];
+
+  for (let head = 0; head < queue.length; head += 1) {
+    const board = queue[head];
+    const emptyCells: number[] = [];
+
+    for (let cell = 0; cell < board.length; cell += 1) {
+      if (board[cell] === 0) emptyCells.push(cell);
+    }
+
+    if (emptyCells.some((cell) => DICE_VALUES.some((value) => valueFitsCell(board, cell, value)))) {
+      return false;
+    }
+
+    for (let from = 0; from < board.length; from += 1) {
+      const value = board[from];
+      if (value === 0) continue;
+
+      for (const to of emptyCells) {
+        board[from] = 0;
+        const legal = valueFitsCell(board, to, value);
+        board[from] = value;
+        if (!legal) continue;
+
+        const nextBoard = board.slice();
+        nextBoard[from] = 0;
+        nextBoard[to] = value;
+        const key = nextBoard.join("");
+        if (seen.has(key)) continue;
+        if (seen.size >= DRAW_SEARCH_STATE_LIMIT) return false;
+        seen.add(key);
+        queue.push(nextBoard);
+      }
+    }
+  }
+
+  return true;
+}
+
+function valueFitsCell(board: number[], cell: number, value: number): boolean {
+  const row = Math.floor(cell / BOARD_SIZE);
+  const col = cell % BOARD_SIZE;
+  const box = boxIndex(row, col);
+
+  for (let other = 0; other < board.length; other += 1) {
+    if (other === cell || board[other] !== value) continue;
+    const otherRow = Math.floor(other / BOARD_SIZE);
+    const otherCol = other % BOARD_SIZE;
+    if (otherRow === row || otherCol === col || boxIndex(otherRow, otherCol) === box) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function settleDraw(state: GameState): boolean {
+  if (!isDrawPosition(state)) {
+    return false;
+  }
+
+  state.phase = "draw";
+  state.winnerId = undefined;
+  state.actionCredits = 0;
+  state.selectedDieIds = [];
+  state.message = "No die can be placed. The game is a draw.";
+  return true;
+}
+
 export function endAction(state: GameState): GameState {
   const next = cloneState(state);
 
-  if (next.phase === "won") {
+  if (isGameOver(next)) {
+    return next;
+  }
+
+  if (settleDraw(next)) {
     return next;
   }
 
@@ -685,6 +794,10 @@ function resolveAction(
     return state;
   }
 
+  if (settleDraw(state)) {
+    return state;
+  }
+
   const comboMessage =
     newCompletions.length > 0
       ? ` ${player.name} earned ${newCompletions.length} combo action${newCompletions.length === 1 ? "" : "s"}.`
@@ -785,6 +898,7 @@ function resolveLateChallenge(state: GameState, dieIds: string[]): GameState {
       ? `Late challenge roll resolved. ${removedOwner?.name ?? "A player"} returned one conflicting die.`
       : `${removedOwner?.name ?? "A player"} returned one conflicting die.`;
 
+  settleDraw(state);
   return state;
 }
 

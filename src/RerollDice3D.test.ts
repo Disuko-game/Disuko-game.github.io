@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { Euler, Quaternion, Vector3 } from "three";
 import type { DiceValue } from "./game/types";
-import { REROLL_GATHER_DURATION_MS } from "./game/rerollTumbles";
+import { REROLL_GATHER_DURATION_MS, REROLL_TRAY_HALF_EXTENT } from "./game/rerollTumbles";
 import { rollSampleTime } from "./animationSpeed";
 import {
   DIE_EDGE_RADIUS,
+  DIE_FLOOR_CENTER_Y,
   DIE_RENDER_SIZE,
   DIE_PIP_RECESS_SCALE,
   DIE_SURFACE_ROUGHNESS,
+  createRollKeyLight,
   finalDieQuaternion,
   impactDeformation,
   launchRotationForSide,
@@ -74,6 +76,25 @@ describe("3D reroll final orientation", () => {
 
     expect(displayedStart.angleTo(desiredStart)).toBeCloseTo(0, 8);
     expect(displayedEnd.angleTo(desiredEnd)).toBeCloseTo(0, 8);
+  });
+
+  it("keeps the contact shadow under a resting die and covers airborne dice at the tray corners", () => {
+    const light = createRollKeyLight();
+    light.updateMatrixWorld();
+    light.shadow.updateMatrices(light);
+
+    const floor = new Vector3();
+    const towardLight = light.position.clone().normalize();
+    const underside = towardLight.multiplyScalar((DIE_FLOOR_CENTER_Y - DIE_RENDER_SIZE / 2) / towardLight.y);
+    const receiverDepth = floor.applyMatrix4(light.shadow.matrix).z;
+    const casterDepth = underside.applyMatrix4(light.shadow.matrix).z;
+    expect(receiverDepth + light.shadow.bias).toBeGreaterThan(casterDepth);
+
+    for (const x of [-REROLL_TRAY_HALF_EXTENT, REROLL_TRAY_HALF_EXTENT]) {
+      for (const z of [-REROLL_TRAY_HALF_EXTENT, REROLL_TRAY_HALF_EXTENT]) {
+        expect(light.shadow.getFrustum().containsPoint(new Vector3(x, 4 * DIE_RENDER_SIZE, z))).toBe(true);
+      }
+    }
   });
 
   it("softens and expands each shadow as its die rises", () => {

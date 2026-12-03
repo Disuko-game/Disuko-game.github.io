@@ -1,4 +1,4 @@
-import { newGame } from "../game/engine";
+import { isGameOver, newGame } from "../game/engine";
 import type { BotDifficulty, GameState, NewGameOptions, PlayerController } from "../game/types";
 import {
   getSupabaseClient,
@@ -239,7 +239,7 @@ export function optimisticRoomAfterGameCommit(
   nextGame: GameState,
   bots: RoomBot[] = []
 ): DisukoRoomWithGameState | null {
-  const nextTurnProfileId = nextGame.phase === "won"
+  const nextTurnProfileId = isGameOver(nextGame)
     ? profileIdForGamePlayer(players, nextGame.winnerId, bots, room.host_profile_id) ?? profileId
     : turnProfileIdForGame(players, nextGame, bots, room.host_profile_id);
 
@@ -252,8 +252,8 @@ export function optimisticRoomAfterGameCommit(
     game_state: nextGame,
     state_version: room.state_version + 1,
     turn_profile_id: nextTurnProfileId,
-    status: nextGame.phase === "won" ? "finished" : room.status,
-    finished_at: nextGame.phase === "won" ? new Date().toISOString() : room.finished_at
+    status: isGameOver(nextGame) ? "finished" : room.status,
+    finished_at: isGameOver(nextGame) ? new Date().toISOString() : room.finished_at
   };
 }
 

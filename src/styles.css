@@ -69,7 +69,6 @@ button:disabled {
   opacity: 0.62;
 }
 
-.boot-loader,
 .splash-screen,
 .setup-screen,
 .game-shell {
@@ -88,16 +87,15 @@ button:disabled {
   -webkit-overflow-scrolling: touch;
 }
 
-.boot-loader,
 .splash-screen {
   display: grid;
   place-items: center;
   padding: 2rem;
 }
 
-.boot-loader img,
 .splash-mark img {
   width: min(84vw, 34rem);
+  height: auto;
   filter: drop-shadow(0 1.2rem 1.8rem rgba(0, 0, 0, 0.35));
 }
 
@@ -110,25 +108,39 @@ button:disabled {
 }
 
 .splash-dice {
+  --splash-roll-pass: 1120ms;
   display: flex;
-  gap: 0.8rem;
+  gap: clamp(0.1rem, 1vw, 0.55rem);
 }
 
-.loader-die {
-  width: 2.1rem;
+.splash-die {
+  width: clamp(2.6rem, 13vw, 3.6rem);
   aspect-ratio: 1;
-  border-radius: 0.5rem;
-  box-shadow: inset 0.12rem 0.18rem 0 rgba(255, 255, 255, 0.45), 0 0.6rem 1rem rgba(0, 0, 0, 0.32);
-  animation: bounceDie 760ms ease-in-out infinite alternate;
+  background-image: url("./assets/loading-dice.webp");
+  background-repeat: no-repeat;
+  background-size: 3700% 400%;
+  background-position: 0 0;
+  filter: drop-shadow(0 0.18rem 0.14rem rgb(23 10 4 / 55%));
+  animation: splashDieRoll calc(6 * var(--splash-roll-pass)) steps(6, end) infinite;
 }
 
-.loader-die-blue {
-  background: var(--blue);
+.splash-die:nth-child(2) {
+  background-position-y: calc(100% / 3);
+  animation-delay: calc(var(--splash-roll-pass) / 4);
 }
 
-.loader-die-red {
-  background: var(--red);
-  animation-delay: 120ms;
+.splash-die:nth-child(3) {
+  background-position-y: calc(200% / 3);
+  animation-delay: calc(var(--splash-roll-pass) / 2);
+}
+
+.splash-die:nth-child(4) {
+  background-position-y: 100%;
+  animation-delay: calc(3 * var(--splash-roll-pass) / 4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .splash-die { animation: none; }
 }
 
 .setup-screen {
@@ -1791,7 +1803,8 @@ p {
 .winner-celebration {
   position: fixed;
   inset: 0;
-  z-index: 24;
+  /* Above the dice canvas, badges and roll trays, below the game menu. */
+  z-index: 86;
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -1885,6 +1898,14 @@ p {
     inset 0 0.13rem 0 rgba(255, 255, 255, 0.26),
     0 0.42rem 0.68rem rgba(0, 0, 0, 0.32);
   touch-action: manipulation;
+}
+
+.winner-panel p {
+  margin: 0;
+  color: #fff8d8;
+  font-size: 1rem;
+  font-weight: 700;
+  text-align: center;
 }
 
 .winner-panel button:focus-visible {
@@ -2211,14 +2232,16 @@ p {
   }
 }
 
-@keyframes bounceDie {
-  from {
-    transform: translateY(0);
-  }
-
-  to {
-    transform: translateY(-0.5rem) rotate(7deg);
-  }
+/* Each row of the sheet has six rolls of six frames, plus the closing pose.
+   Each die rolls for one quarter of a pass, then holds while the others roll. */
+@keyframes splashDieRoll {
+  0% { background-position-x: 0%; }
+  4.166667%, 16.666667% { background-position-x: calc(100% / 6); }
+  20.833333%, 33.333333% { background-position-x: calc(200% / 6); }
+  37.5%, 50% { background-position-x: 50%; }
+  54.166667%, 66.666667% { background-position-x: calc(400% / 6); }
+  70.833333%, 83.333333% { background-position-x: calc(500% / 6); }
+  87.5%, 100% { background-position-x: 100%; }
 }
 
 @keyframes completionTraceClockwise {
@@ -3911,10 +3934,26 @@ select:focus-visible {
 }
 
 .board-grid > .conflict-message-pop {
+  --message-vertical-inset: 9%;
   left: clamp(21%, calc((var(--conflict-col) + 0.5) * 100% / 6), 79%);
-  top: clamp(9%, calc((var(--conflict-row) + 0.2) * 100% / 6), 91%);
+  top: clamp(var(--message-vertical-inset), calc((var(--message-row) + 0.5) * 100% / 6), calc(100% - var(--message-vertical-inset)));
   min-width: max-content;
+}
+
+.board-grid > .conflict-message-pop:is(.faces-left, .faces-right) {
+  --message-vertical-inset: 21%;
+}
+
+/* Both the board label and its copy above the 3D dice must fit the same text. */
+.conflict-message-pop {
   font-size: clamp(0.85rem, 3vw, 1.5rem);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conflict-message-pop {
+    animation: none;
+  }
 }
 
 /* Let die badges escape the slot and render above the body-level live dice canvas. */
@@ -3998,19 +4037,18 @@ body {
   background-color: #351607;
   background-image:
     linear-gradient(rgba(46, 18, 5, 0.12), rgba(20, 7, 2, 0.34)),
-    url("/textures/dark-walnut-table.png");
+    var(--walnut-table-texture, url("/textures/dark-walnut-table.png"));
   background-position: center;
   background-size: cover, 38rem auto;
 }
 
-.boot-loader,
 .splash-screen,
 .setup-screen,
 .game-shell {
   background-color: #351607;
   background-image:
     linear-gradient(rgba(46, 18, 5, 0.1), rgba(20, 7, 2, 0.38)),
-    url("/textures/dark-walnut-table.png");
+    var(--walnut-table-texture, url("/textures/dark-walnut-table.png"));
   background-position: center;
   background-size: cover, 38rem auto;
 }
