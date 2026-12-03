@@ -8,6 +8,19 @@ export function SoundToggle() {
     window.addEventListener("disuko-sound-change", update);
     return () => window.removeEventListener("disuko-sound-change", update);
   }, []);
-  return <button type="button" className="secondary-button" data-sound-toggle aria-pressed={enabled}
-    onClick={() => setTableSoundEnabled(!enabled)}>Sound: {enabled ? "On" : "Off"}</button>;
+  return (
+    <label className={`tabletop-toggle ${enabled ? "is-active" : ""}`} data-sound-toggle>
+      <span>
+        Sound
+        <small>Dice rolls, taps and alerts.</small>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        checked={enabled}
+        onChange={(event) => setTableSoundEnabled(event.currentTarget.checked)}
+      />
+      <span className="toggle-track" aria-hidden="true"><span /></span>
+    </label>
+  );
 }

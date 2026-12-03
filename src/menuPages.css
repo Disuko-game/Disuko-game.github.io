@@ -225,3 +225,281 @@
   .menu-page .online-room-code .online-small-button { width: auto; }
   .menu-page .create-slot-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- Shared production polish: one table, one panel entrance, one press feel. ---- */
+.menu-page.setup-screen {
+  background:
+    radial-gradient(120% 85% at 50% 42%, transparent 38%, rgb(12 4 1 / 58%)),
+    linear-gradient(165deg, #30130616, #1a090454),
+    var(--walnut-table-texture, url("/textures/dark-walnut-table.png")) center / 38rem auto;
+}
+
+@keyframes menuPanelIn {
+  from { opacity: 0; transform: translateY(.7rem) scale(.975); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes menuBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.menu-page :is(.setup-panel, .friend-picker-panel) {
+  animation: menuPanelIn 260ms cubic-bezier(.2, .8, .25, 1) both;
+}
+
+.menu-page:is(.menu-backdrop, .friend-picker-backdrop) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: menuBackdropIn 160ms ease-out both;
+}
+
+.menu-page :is(.primary-button, .secondary-button, .count-selector button, .seat-type-switch button, .difficulty-selector button) {
+  transition: transform 70ms ease, filter 120ms ease;
+}
+
+@media (hover: hover) {
+  .menu-page :is(.primary-button, .secondary-button, .count-selector button, .seat-type-switch button, .difficulty-selector button):hover:not(:disabled) {
+    filter: brightness(1.05);
+  }
+}
+
+.menu-page :is(.primary-button, .secondary-button, .count-selector button, .seat-type-switch button, .difficulty-selector button):active:not(:disabled) {
+  filter: brightness(.94);
+  transform: translateY(2px);
+}
+
+.menu-page .online-heading .online-back:active:not(:disabled) {
+  transform: translateY(calc(-50% + 2px));
+}
+
+/* In-game menu: the same maple board as the menu pages, sized as a dialog. */
+.menu-page .menu-panel {
+  width: min(100%, 24rem);
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.menu-page .menu-panel #menu-title {
+  margin-block: .12rem .8rem;
+  color: var(--menu-ink);
+  font-size: clamp(1.55rem, 5.8vw, 2.1rem);
+  font-weight: 900;
+  letter-spacing: -.035em;
+  line-height: 1.05;
+  text-shadow: 0 1px #fff1c9;
+}
+
+.menu-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .5rem;
+  margin: 0 0 .65rem;
+}
+
+.menu-stats > div {
+  display: grid;
+  justify-items: center;
+  gap: .16rem;
+  padding: .5rem .3rem .55rem;
+  border: 1px solid var(--menu-line);
+  border-radius: .85rem;
+  background: rgb(255 241 204 / 50%);
+  box-shadow: inset 0 1px 2px rgb(120 66 21 / 12%), 0 1px 0 rgb(255 249 224 / 66%);
+}
+
+.menu-stats dt {
+  color: var(--menu-muted);
+  font-size: .68rem;
+  font-weight: 850;
+  letter-spacing: .1em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.menu-stats dd {
+  margin: 0;
+  color: var(--menu-ink);
+  font-size: 1.4rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.menu-page .menu-panel .setup-rules p { text-align: left; color: var(--menu-muted); }
+
+/* Preference rows sit flat inside their card, split by a hairline. */
+.menu-page .online-card > .tabletop-toggle {
+  min-height: 2.75rem;
+  margin-top: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0 .1rem;
+}
+
+.menu-page .online-card > .animation-speed-control { padding: 0 .1rem; }
+.menu-page .online-card > .tabletop-toggle + .animation-speed-control {
+  border-top: 1px solid var(--menu-line);
+  padding-top: .65rem;
+}
+
+.menu-page .speed-selector button { padding-inline: .15rem; }
+
+/* Loading and empty states. */
+.menu-loading {
+  display: grid;
+  justify-items: center;
+  gap: .55rem;
+  padding: 1rem 0 .5rem;
+  color: var(--menu-muted);
+  font-weight: 800;
+}
+
+.menu-loading .splash-dice { gap: .3rem; }
+.menu-loading .splash-die { width: 2.2rem; filter: drop-shadow(0 .14rem .1rem rgb(83 40 9 / 38%)); }
+
+.menu-page .online-empty {
+  margin: 0;
+  border: 1px dashed rgb(116 64 24 / 40%);
+  border-radius: .85rem;
+  padding: .85rem .75rem;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.menu-page .setup-panel > .setup-copy { margin: -.55rem 0 .75rem; font-weight: 700; }
+
+/* List rows: label on the left, compact actions on the right; actions drop below long names. */
+.menu-page .online-list-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .6rem;
+}
+
+.menu-page .online-list-item > div:first-child {
+  display: grid;
+  flex: 1 1 7.5rem;
+  gap: .12rem;
+  min-width: 0;
+}
+
+.menu-page .online-item-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: .45rem;
+  margin-left: auto;
+}
+
+.menu-page .online-list-item .online-small-button {
+  flex: 0 0 auto;
+  min-width: 4.6rem;
+  min-height: 2.5rem;
+  margin-left: auto;
+  padding-inline: .8rem;
+  font-size: .86rem;
+}
+
+.menu-page .online-item-actions .online-small-button { margin-left: 0; }
+
+.menu-page .current-game-title-row { flex-wrap: wrap; gap: .3rem .45rem; }
+.menu-page .online-list-item .online-turn-pill,
+.menu-page .online-count-chip {
+  flex: none;
+  min-height: 1.45rem;
+  padding: 0 .55rem;
+  font-weight: 850;
+  overflow-wrap: normal;
+  white-space: nowrap;
+}
+
+.menu-page .online-action-row { gap: .5rem; }
+.menu-page .online-action-row > button {
+  flex: 1 1 auto;
+  padding-inline: .5rem;
+  font-size: .95rem;
+  white-space: nowrap;
+}
+
+.menu-page .speed-selector button { font-size: .92rem; }
+
+/* Create game seats: same recessed cards as local seats, no fixed heights. */
+.menu-page .create-slot-grid { gap: .55rem; }
+.menu-page .create-slot {
+  align-content: start;
+  gap: .5rem;
+  min-height: 0;
+  overflow: visible;
+  padding: .65rem .7rem;
+}
+.menu-page .create-slot.is-you { min-height: 3.4rem; align-content: center; gap: .12rem; }
+.menu-page .create-slot.is-disabled {
+  border: 1px dashed rgb(116 64 24 / 42%);
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+.menu-page .create-slot-add {
+  min-height: 3.2rem;
+  border: 0;
+  border-radius: inherit;
+  padding: .5rem;
+  color: var(--menu-muted);
+}
+.menu-page .create-slot-add strong { color: inherit; font-weight: 850; }
+.menu-page .create-slot-add strong::before { content: "+ "; }
+.menu-page .create-slot-remove {
+  top: .5rem;
+  right: .5rem;
+  width: 2.25rem;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  border: 1px solid #781716;
+  border-bottom-width: 2px;
+  box-shadow: inset 0 1px 1px rgb(255 255 244 / 40%), 0 1px 2px rgb(92 46 16 / 30%);
+}
+.menu-page .create-game-card > .primary-button { min-height: 3rem; font-size: 1.05rem; }
+.menu-page .setup-actions > .primary-button { min-height: 3rem; font-size: 1.05rem; }
+.menu-page .online-list-item .online-turn-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* ---- Button tones: a button's colour follows what it does, not which page it is on. ----
+   green = play / confirm, blue = set up / navigate, yellow = utility / social, red = decline / leave. */
+.menu-page [data-tone="blue"] { --menu-light: #218fde; --menu-color: #074398; --menu-rim: #06265c; }
+.menu-page [data-tone="green"] { --menu-light: #43b52c; --menu-color: #087018; --menu-rim: #154810; }
+.menu-page [data-tone="yellow"] { --menu-light: #ffbd19; --menu-color: #bd6900; --menu-rim: #864208; }
+.menu-page [data-tone="red"] { --menu-light: #f25346; --menu-color: #b6201b; --menu-rim: #781716; }
+
+.menu-page .secondary-button[data-tone] {
+  --face-top: var(--menu-light);
+  --face-bottom: var(--menu-color);
+  --face-edge: var(--menu-rim);
+  color: #fff8e5;
+  text-shadow: 0 1px 2px rgb(34 14 1 / 65%);
+}
+
+/* Switches are green when on, everywhere. */
+.menu-page .tabletop-toggle.is-active .toggle-track {
+  background: linear-gradient(#43b52c, #087018);
+  border-color: #154810;
+}
+
+/* Seat controls take the colour of the player they belong to. */
+.menu-page .create-slot { --seat-color: var(--blue); }
+.menu-page .create-slot:nth-child(2) { --seat-color: var(--red); }
+.menu-page .create-slot:nth-child(3) { --seat-color: var(--green); }
+.menu-page .create-slot:nth-child(4) { --seat-color: var(--yellow); }
+.menu-page .create-slot:not(.is-disabled) { border-inline-start: .28rem solid var(--seat-color); }
+
+.menu-page :is(.seat-card, .create-slot):nth-child(1) .seat-type-switch { --menu-light: #218fde; --menu-color: #074398; --menu-rim: #06265c; }
+.menu-page :is(.seat-card, .create-slot):nth-child(2) .seat-type-switch { --menu-light: #f25346; --menu-color: #b6201b; --menu-rim: #781716; }
+.menu-page :is(.seat-card, .create-slot):nth-child(3) .seat-type-switch { --menu-light: #43b52c; --menu-color: #087018; --menu-rim: #154810; }
+.menu-page :is(.seat-card, .create-slot):nth-child(4) .seat-type-switch { --menu-light: #ffbd19; --menu-color: #bd6900; --menu-rim: #864208; }

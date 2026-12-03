@@ -177,6 +177,7 @@ const playerColorCssVars: Record<PlayerColor, string> = {
   yellow: "var(--yellow)"
 };
 const BOT_DIFFICULTIES: BotDifficulty[] = ["very-easy", "easy", "medium", "hard"];
+const DIFFICULTY_TONES: Record<BotDifficulty, string> = { "very-easy": "green", easy: "blue", medium: "yellow", hard: "red" };
 
 function botDisplayName(_difficulty: BotDifficulty, pcNumber: number): string {
   return "PC " + pcNumber;
@@ -705,12 +706,13 @@ export default function App(): ReactElement {
   }
 
   if (isOnlineView(view) && isSupabaseConfigured() && onlineLoading) {
-    return <OnlineLoadingScreen onBack={() => setView("home")} />;
+    return <OnlineLoadingScreen section={menuSectionForView(view)} onBack={() => setView("home")} />;
   }
 
   if (isOnlineView(view) && isSupabaseConfigured() && !profile) {
     return (
       <ProfileGate
+        section={menuSectionForView(view)}
         initialName={profileName}
         busy={onlineBusy}
         error={onlineError}
@@ -721,7 +723,7 @@ export default function App(): ReactElement {
   }
 
   if (!isSupabaseConfigured() && isOnlineView(view)) {
-    return <OnlineSetupNeeded onBack={() => setView("home")} />;
+    return <OnlineSetupNeeded section={menuSectionForView(view)} onBack={() => setView("home")} />;
   }
 
   if (view === "local-game" && game) {
@@ -913,29 +915,48 @@ async function loadOnlineDashboard(profileId: string): Promise<OnlineDashboardDa
   };
 }
 
-function OnlineLoadingScreen({ onBack }: { onBack: () => void }): ReactElement {
+type MenuSection = "online" | "friends" | "settings";
+
+function menuSectionForView(view: AppView): MenuSection {
+  return view === "friends" ? "friends" : "online";
+}
+
+function LoadingDice({ label }: { label: string }): ReactElement {
   return (
-    <OnlineFrame title="Online" onBack={onBack}>
-      <p className="setup-copy" role="status">Connecting…</p>
+    <div className="menu-loading" role="status">
+      <div className="splash-dice" aria-hidden="true">
+        <span className="splash-die" /><span className="splash-die" /><span className="splash-die" /><span className="splash-die" />
+      </div>
+      <strong>{label}</strong>
+    </div>
+  );
+}
+
+function OnlineLoadingScreen({ section, onBack }: { section: MenuSection; onBack: () => void }): ReactElement {
+  return (
+    <OnlineFrame title={section === "friends" ? "Friends" : "Online"} section={section} onBack={onBack}>
+      <LoadingDice label="Connecting…" />
     </OnlineFrame>
   );
 }
 
-function OnlineSetupNeeded({ onBack }: { onBack: () => void }): ReactElement {
+function OnlineSetupNeeded({ section, onBack }: { section: MenuSection; onBack: () => void }): ReactElement {
   return (
-    <OnlineFrame title="Online unavailable" onBack={onBack}>
+    <OnlineFrame title="Online unavailable" section={section} onBack={onBack}>
       <p className="setup-copy">You can still play a local game.</p>
     </OnlineFrame>
   );
 }
 
 function ProfileGate({
+  section,
   initialName,
   busy,
   error,
   onBack,
   onSubmit
 }: {
+  section: MenuSection;
   initialName: string;
   busy: boolean;
   error: string | null;
@@ -954,8 +975,9 @@ function ProfileGate({
   };
 
   return (
-    <OnlineFrame title="Choose a username" onBack={onBack}>
+    <OnlineFrame title="Choose a username" section={section} onBack={onBack}>
       {error ? <p className="setup-warning" role="alert">{error}</p> : null}
+      <p className="setup-copy">Friends and opponents will see this name.</p>
       <form className="online-card profile-gate-form" onSubmit={handleSubmit}>
         <input
           aria-label="Username"
@@ -965,7 +987,7 @@ function ProfileGate({
           value={displayName}
           onChange={(event) => setDisplayName(event.currentTarget.value)}
         />
-        <button className="primary-button" type="submit" disabled={busy || !displayName.trim()}>
+        <button className="primary-button" data-tone="green" type="submit" disabled={busy || !displayName.trim()}>
           {busy ? "Saving…" : "Continue"}
         </button>
       </form>
@@ -1013,6 +1035,11 @@ function HomeScreen({
               <path d="M1.5 10.8 10.6 2a2 2 0 0 1 2.8 0l9.1 8.8a1.2 1.2 0 0 1-.8 2.1H20V21a1.3 1.3 0 0 1-1.3 1.3H15v-6.5a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v6.5H5.3A1.3 1.3 0 0 1 4 21v-8.1H2.3a1.2 1.2 0 0 1-.8-2.1Z" />
             </svg>
             Local
+            {hasLocalGame && (
+              <span className="home-menu-alert is-resume" aria-hidden="true">
+                <svg viewBox="0 0 12 12" focusable="false" fill="currentColor"><path d="M3.2 1.6v8.8L10.4 6Z" /></svg>
+              </span>
+            )}
           </button>
           <button className="home-menu-key is-online" type="button" onClick={onOnlineGame} aria-label={hasOnlineAlert ? "Online, action needed" : undefined}>
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -1047,7 +1074,7 @@ function OnlineFrame({
   children
 }: {
   title: string;
-  section?: "online" | "friends" | "settings";
+  section?: MenuSection;
   onBack: () => void;
   children: ReactNode;
 }): ReactElement {
@@ -1103,13 +1130,13 @@ function OnlineGamesScreen({
       {error ? <p className="setup-warning" role="alert">{error}</p> : null}
       <div className="online-stack">
         <div className="online-action-row">
-          <button className="primary-button" type="button" disabled={busy} onClick={onCreate}>
+          <button className="primary-button" data-tone="green" type="button" disabled={busy} onClick={onCreate}>
             Create game
           </button>
-          <button className="secondary-button" type="button" disabled={busy} onClick={onJoin}>
+          <button className="secondary-button" data-tone="blue" type="button" disabled={busy} onClick={onJoin}>
             Join game
           </button>
-          <button className="secondary-button online-small-button" type="button" disabled={busy} onClick={onRefresh}>
+          <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={busy} onClick={onRefresh}>
             Refresh
           </button>
         </div>
@@ -1156,12 +1183,14 @@ function RoomInviteList({
             <div>
               <strong>{invite.sender?.display_name ?? "Game invite"}</strong>
             </div>
-            <button className="primary-button online-small-button" type="button" disabled={disabled} onClick={() => onAccept(invite)}>
-              Accept
-            </button>
-            <button className="secondary-button online-small-button" type="button" disabled={disabled} onClick={() => onDecline(invite)}>
-              Decline
-            </button>
+            <div className="online-item-actions">
+              <button className="primary-button online-small-button" data-tone="green" type="button" disabled={disabled} onClick={() => onAccept(invite)}>
+                Accept
+              </button>
+              <button className="secondary-button online-small-button" data-tone="red" type="button" disabled={disabled} onClick={() => onDecline(invite)}>
+                Decline
+              </button>
+            </div>
           </article>
         ))}
       </div>
@@ -1206,7 +1235,7 @@ function OnlineJoinGameScreen({
               value={joinCode}
               onChange={(event) => setJoinCode(event.currentTarget.value.toUpperCase())}
             />
-            <button className="primary-button" type="submit" disabled={busy || !joinCode.trim()}>
+            <button className="primary-button" data-tone="blue" type="submit" disabled={busy || !joinCode.trim()}>
               Join
             </button>
           </form>
@@ -1214,7 +1243,7 @@ function OnlineJoinGameScreen({
         <section className="online-card">
           <div className="online-card-title-row">
             <h2>Open games</h2>
-            <button className="secondary-button online-small-button" type="button" disabled={busy} onClick={onRefresh}>
+            <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={busy} onClick={onRefresh}>
               Refresh
             </button>
           </div>
@@ -1226,7 +1255,7 @@ function OnlineJoinGameScreen({
                   <strong>{summary.host ? `${summary.host.display_name}’s game` : "Open game"}</strong>
                   <span>{summary.joinedSeats}/{summary.room.player_count} seats filled</span>
                 </div>
-                <button className="secondary-button online-small-button" type="button" disabled={busy} onClick={() => onJoinRoom(summary.room.id)}>
+                <button className="secondary-button online-small-button" data-tone="green" type="button" disabled={busy} onClick={() => onJoinRoom(summary.room.id)}>
                   Join
                 </button>
               </article>
@@ -1285,7 +1314,7 @@ function FriendsScreen({
               value={friendCode}
               onChange={(event) => setFriendCode(event.currentTarget.value.toUpperCase())}
             />
-            <button className="primary-button" type="submit" disabled={busy || !friendCode.trim()}>
+            <button className="primary-button" data-tone="yellow" type="submit" disabled={busy || !friendCode.trim()}>
               Add
             </button>
           </form>
@@ -1345,7 +1374,7 @@ function SettingsScreen({
           {!isSupabaseConfigured() ? (
             <p className="online-empty">Online profiles are unavailable.</p>
           ) : profileLoading ? (
-            <p className="online-empty" role="status">Connecting…</p>
+            <LoadingDice label="Connecting…" />
           ) : (
             <>
               {error ? <p className="setup-warning" role="alert">{error}</p> : null}
@@ -1358,7 +1387,7 @@ function SettingsScreen({
                   value={displayName}
                   onChange={(event) => setDisplayName(event.currentTarget.value)}
                 />
-                <button className="primary-button" type="submit" disabled={busy || !displayName.trim()}>
+                <button className="primary-button" data-tone="blue" type="submit" disabled={busy || !displayName.trim()}>
                   {busy ? "Saving…" : profile ? "Save" : "Create profile"}
                 </button>
               </form>
@@ -1556,6 +1585,7 @@ function OnlineCreateGameScreen({
           </div>
           <button
             className="primary-button"
+            data-tone="green"
             type="button"
             disabled={busy}
             onClick={() => onCreate({ playerCount, invitedProfileIds, botSeats, hasOpenSeats, opponentRerollEnabled })}
@@ -1594,7 +1624,7 @@ function FriendPicker({
     <div className="friend-picker-backdrop menu-page menu-friends" data-menu-section="friends" role="dialog" aria-modal="true" aria-labelledby="friend-picker-title">
       <section className="friend-picker-panel">
         <h2 id="friend-picker-title">Choose {slotLabel.toLowerCase()}</h2>
-        <button className="secondary-button" type="button" disabled={disabled} onClick={() => onChoose(null)}>
+        <button className="secondary-button" data-tone="yellow" type="button" disabled={disabled} onClick={() => onChoose(null)}>
           Leave seat open
         </button>
         <div className="online-list">
@@ -1604,7 +1634,7 @@ function FriendPicker({
                 <strong>{friend.profile.display_name}</strong>
                 <span>{friend.profile.friend_code}</span>
               </div>
-              <button className="primary-button online-small-button" type="button" disabled={disabled} onClick={() => onChoose(friend.profile)}>
+              <button className="primary-button online-small-button" data-tone="green" type="button" disabled={disabled} onClick={() => onChoose(friend.profile)}>
                 Select
               </button>
             </article>
@@ -1654,9 +1684,10 @@ function CurrentGamesList({
                 </div>
                 {detail ? <span>{detail}</span> : null}
               </div>
-              <div className="current-game-actions">
+              <div className="current-game-actions online-item-actions">
                 <button
-                  className={status === "your-turn" ? "primary-button online-small-button" : "secondary-button online-small-button"}
+                  className="primary-button online-small-button"
+                  data-tone={status === "your-turn" ? "green" : "blue"}
                   type="button"
                   disabled={disabled}
                   onClick={() => onOpen(summary.room.id)}
@@ -1665,6 +1696,7 @@ function CurrentGamesList({
                 </button>
                 <button
                   className="secondary-button online-small-button online-resign-button"
+                  data-tone="red"
                   type="button"
                   disabled={disabled}
                   onClick={() => onExit(summary)}
@@ -1784,12 +1816,14 @@ function FriendRequestList({
             <strong>{request.profile.display_name}</strong>
             <span>Friend request</span>
           </div>
-          <button className="primary-button online-small-button" type="button" disabled={disabled} onClick={() => void onRespond(request, "accepted")}>
-            Accept
-          </button>
-          <button className="secondary-button online-small-button" type="button" disabled={disabled} onClick={() => void onRespond(request, "declined")}>
-            Decline
-          </button>
+          <div className="online-item-actions">
+            <button className="primary-button online-small-button" data-tone="green" type="button" disabled={disabled} onClick={() => void onRespond(request, "accepted")}>
+              Accept
+            </button>
+            <button className="secondary-button online-small-button" data-tone="red" type="button" disabled={disabled} onClick={() => void onRespond(request, "declined")}>
+              Decline
+            </button>
+          </div>
         </article>
       ))}
       {friends.map((friend) => (
@@ -1964,7 +1998,7 @@ function OnlineRoomSession({
   if (loading || !bundle) {
     return (
       <OnlineFrame title="Lobby" onBack={onExit}>
-        {error ? <p className="setup-warning" role="alert">{error}</p> : <p className="setup-copy" role="status">Loading room…</p>}
+        {error ? <p className="setup-warning" role="alert">{error}</p> : <LoadingDice label="Loading room…" />}
       </OnlineFrame>
     );
   }
@@ -1983,7 +2017,9 @@ function OnlineRoomSession({
     return (
       <main className="setup-screen online-screen menu-page" data-menu-section="online">
         <section className="setup-panel online-panel" aria-labelledby="room-title">
-          <img className="setup-logo" src={logoUrl} alt="Disuko" />
+          <div className="online-heading">
+            <img className="setup-logo" src={logoUrl} alt="Disuko" />
+          </div>
           <h1 id="room-title">Lobby</h1>
           <p className="setup-copy">
             {roomVisibilityLabel(bundle.room.visibility)} · {seatCount}/{bundle.room.player_count} seats filled
@@ -1994,7 +2030,7 @@ function OnlineRoomSession({
               <span>Room code</span>
               <code>{bundle.room.room_code}</code>
             </div>
-            <button className="secondary-button online-small-button" type="button" disabled={saving} onClick={() => void handleCopyRoomCode()}>
+            <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={saving} onClick={() => void handleCopyRoomCode()}>
               {codeCopied ? "Copied" : "Copy"}
             </button>
           </div>
@@ -2034,6 +2070,7 @@ function OnlineRoomSession({
                     </div>
                     <button
                       className="secondary-button online-small-button"
+                      data-tone="blue"
                       type="button"
                       disabled={saving || Boolean(pendingInvite)}
                       onClick={() => void handleInvite(friend.profile.id)}
@@ -2049,7 +2086,7 @@ function OnlineRoomSession({
           </section>
 
           <div className="setup-actions">
-            <button className="secondary-button" type="button" disabled={saving} onClick={() => void handleLeave()}>
+            <button className="secondary-button" data-tone={bundle.room.host_profile_id === profile.id ? "blue" : "red"} type="button" disabled={saving} onClick={() => void handleLeave()}>
               {bundle.room.host_profile_id === profile.id ? "Back to games" : "Leave lobby"}
             </button>
             {seatCount === bundle.room.player_count ? (
@@ -2084,6 +2121,7 @@ function OnlineRoomSession({
       {showMenu ? (
         <MenuOverlay
           game={onlineGame}
+          section="online"
           onResume={() => setShowMenu(false)}
           onNewGame={onExit}
           newGameLabel="Games"
@@ -2315,7 +2353,7 @@ function LocalSetupScreen({
         </details>
 
         <div className="setup-actions">
-          <button className="primary-button" type="button" onClick={startConfiguredGame}>
+          <button className="primary-button" data-tone="green" type="button" onClick={startConfiguredGame}>
             Start game
           </button>
         </div>
@@ -2337,6 +2375,7 @@ function BotDifficultySelector({
         <button
           aria-pressed={value === difficulty}
           className={value === difficulty ? "is-active" : ""}
+          data-tone={DIFFICULTY_TONES[difficulty]}
           key={difficulty}
           type="button"
           onClick={() => onChange(difficulty)}
@@ -3724,7 +3763,9 @@ function GameScreen({
       {!diceRendererReady ? (
         <div className="dice-render-loader" role="status" aria-live="polite">
           <img src={logoUrl} alt="Disuko" />
-          <span className="dice-render-loader-spinner" aria-hidden="true" />
+          <div className="splash-dice" aria-hidden="true">
+            <span className="splash-die" /><span className="splash-die" /><span className="splash-die" /><span className="splash-die" />
+          </div>
           <strong>Loading game table…</strong>
         </div>
       ) : null}
@@ -3945,6 +3986,7 @@ function DrawAnnouncement({ onNewGame }: { onNewGame: () => void }): ReactElemen
   return (
     <div className="winner-celebration" aria-hidden={false}>
       <section className="winner-panel draw-panel" role="dialog" aria-labelledby="draw-title">
+        <span className="winner-kicker">Game over</span>
         <strong id="draw-title">Draw!</strong>
         <p>Neither last die can be placed.</p>
         <button type="button" onClick={onNewGame}>
@@ -3975,6 +4017,11 @@ function WinnerCelebration({
         role="dialog"
         aria-labelledby="winner-title"
       >
+        <svg className="winner-crown" viewBox="0 0 48 32" aria-hidden="true" focusable="false">
+          <path d="M4 27 1.5 8.5l11.8 8L24 2l10.7 14.5 11.8-8L44 27Z" />
+          <rect x="4" y="27" width="40" height="4" rx="1.6" />
+        </svg>
+        <span className="winner-kicker">Winner</span>
         <strong id="winner-title">{layout.playerName || `Player ${layout.playerNumber}`} won!</strong>
         <button type="button" onClick={onNewGame}>
           New game
@@ -4187,7 +4234,8 @@ function TurnStartPrompt({
   return (
     <div className="turn-start-backdrop" role="dialog" aria-modal="true" aria-labelledby="turn-start-title">
       <section className={`turn-start-card turn-${player.color}`}>
-        <strong id="turn-start-title">Player {playerNumber}'s turn</strong>
+        <span className="winner-kicker">Pass the device</span>
+        <strong id="turn-start-title">Player {playerNumber}’s turn</strong>
         <button type="button" autoFocus onClick={onPlay}>
           Play
         </button>
@@ -5238,39 +5286,45 @@ function StackRerollPicker({
 
 function MenuOverlay({
   game,
+  section = "local",
   onResume,
   onNewGame,
   newGameLabel = "New game"
 }: {
   game: GameState;
+  section?: "local" | "online";
   onResume: () => void;
   onNewGame: () => void;
   newGameLabel?: string;
 }): ReactElement {
   return (
-    <div className="menu-backdrop" role="dialog" aria-modal="true" aria-labelledby="menu-title">
-      <section className="menu-panel">
-        <img src={logoUrl} alt="Disuko" />
-        <h2 id="menu-title">Game menu</h2>
-        <SoundToggle />
-        <AnimationSpeedControl />
-        <p>
-          Fill rows, columns, the six 2x3 boxes, and value sets to earn extra actions. Duplicates
-          remain until challenged.
-        </p>
-        <div className="rules-grid">
-          <span>Turn</span>
-          <strong>{game.turnNumber}</strong>
-          <span>Players</span>
-          <strong>{game.players.length}</strong>
-          <span>Completed sets</span>
-          <strong>{game.completedKeys.length}</strong>
+    <div className="menu-backdrop menu-page" data-menu-section={section} role="dialog" aria-modal="true" aria-labelledby="menu-title">
+      <section className="menu-panel setup-panel">
+        <div className="online-heading">
+          <img className="setup-logo" src={logoUrl} alt="Disuko" />
         </div>
+        <h2 id="menu-title">Game menu</h2>
+        <dl className="menu-stats">
+          <div><dt>Turn</dt><dd>{game.turnNumber}</dd></div>
+          <div><dt>Players</dt><dd>{game.players.length}</dd></div>
+          <div><dt>Sets</dt><dd>{game.completedKeys.length}</dd></div>
+        </dl>
+        <section className="online-card" aria-label="Preferences">
+          <SoundToggle />
+          <AnimationSpeedControl />
+        </section>
+        <details className="setup-rules">
+          <summary>How to play</summary>
+          <p>
+            Fill rows, columns, the six 2×3 boxes, and value sets to earn extra actions. Duplicates
+            remain until challenged.
+          </p>
+        </details>
         <div className="setup-actions">
-          <button className="secondary-button" type="button" onClick={onNewGame}>
+          <button className="secondary-button" data-tone="red" type="button" onClick={onNewGame}>
             {newGameLabel}
           </button>
-          <button className="primary-button" type="button" onClick={onResume}>
+          <button className="primary-button" data-tone="green" type="button" onClick={onResume}>
             Resume
           </button>
         </div>

@@ -5,7 +5,10 @@
   overflow-y: auto;
   padding: max(.9rem, env(safe-area-inset-top)) max(3.8vw, env(safe-area-inset-right))
            max(1.25rem, env(safe-area-inset-bottom)) max(3.8vw, env(safe-area-inset-left));
-  background: linear-gradient(165deg, #30130616, #1a090454), var(--walnut-table-texture, url("/textures/dark-walnut-table.png")) center / 38rem auto;
+  background:
+    radial-gradient(120% 85% at 50% 42%, transparent 38%, rgb(12 4 1 / 58%)),
+    linear-gradient(165deg, #30130616, #1a090454),
+    var(--walnut-table-texture, url("/textures/dark-walnut-table.png")) center / 38rem auto;
 }
 
 .home-menu-board {
@@ -19,6 +22,12 @@
     inset 0 .19rem .12rem #fff0ca, inset .15rem 0 .14rem #ffe1ab,
     inset -.16rem -.22rem .2rem #af713a, 0 .24rem 0 #bd824c,
     0 .48rem 0 #79431f, 0 .58rem 0 #4b240e, 0 .9rem 1.2rem #170704a8;
+  animation: homeBoardIn 320ms cubic-bezier(.2, .8, .25, 1) both;
+}
+
+@keyframes homeBoardIn {
+  from { opacity: 0; transform: translateY(.8rem) scale(.97); }
+  to { opacity: 1; transform: none; }
 }
 
 .home-menu-header {
@@ -142,4 +151,15 @@
   color: #fff;
   font-size: .57em;
   box-shadow: 0 .09em .2em #32130e80;
+}
+
+.home-menu-alert.is-resume {
+  border-color: #fff1cf;
+  background: #0b55ab;
+}
+
+.home-menu-key .home-menu-alert svg {
+  width: .68em;
+  height: .68em;
+  filter: none;
 }

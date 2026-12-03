@@ -4,11 +4,21 @@ import { ANIMATION_SPEEDS, getAnimationSpeed, setAnimationSpeed, subscribeToAnim
 export function AnimationSpeedControl() {
   const speed = useSyncExternalStore(subscribeToAnimationSpeed, getAnimationSpeed);
   return (
-    <label className="animation-speed-control">
-      Animation speed
-      <select value={speed} onChange={(event) => setAnimationSpeed(Number(event.currentTarget.value))}>
-        {ANIMATION_SPEEDS.map((value) => <option key={value} value={value}>{value}×</option>)}
-      </select>
-    </label>
+    <div className="animation-speed-control">
+      <span id="animation-speed-label">Animation speed</span>
+      <div className="count-selector speed-selector" data-tone="yellow" role="group" aria-labelledby="animation-speed-label">
+        {ANIMATION_SPEEDS.map((value) => (
+          <button
+            aria-pressed={speed === value}
+            className={speed === value ? "is-active" : ""}
+            key={value}
+            type="button"
+            onClick={() => setAnimationSpeed(value)}
+          >
+            {value}×
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
