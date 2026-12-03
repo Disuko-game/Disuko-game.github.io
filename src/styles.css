@@ -3831,6 +3831,17 @@ select:focus-visible {
   transform-style: preserve-3d;
 }
 
+/*
+ * The board must not be a 3D rendering context. On iOS, WebKit depth-sorts the
+ * children of a preserve-3d element against the element's own background, and
+ * the coplanar .board-grid (grid lines included) loses to the matching maple
+ * background of .board-wrap. The front apron carries its own perspective(), so
+ * it renders the same in a flat context, where plain z-index ordering applies.
+ */
+.board-wrap {
+  transform-style: flat;
+}
+
 .floating-reroll-tray {
   overflow: visible;
   transform-style: flat;

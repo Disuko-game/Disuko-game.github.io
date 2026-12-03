@@ -1,0 +1,68 @@
+name: iOS Simulator board check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  board-check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci && npm install --no-save selenium-webdriver@4
+
+      - name: Build app
+        env:
+          DISUKO_CACHE_VERSION: ${{ github.sha }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: npm run build
+
+      - name: Boot an iPhone simulator
+        id: sim
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j | node -e '
+            const data = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const runtimes = Object.keys(data.devices).filter((key) => key.includes("iOS")).sort();
+            for (const runtime of runtimes.reverse()) {
+              const phone = data.devices[runtime].find((device) => device.name.startsWith("iPhone") && device.isAvailable);
+              if (phone) { console.log(phone.udid); process.exit(0); }
+            }
+            process.exit(1);')
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+
+      - name: Serve the built site
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
+          for attempt in $(seq 1 30); do curl -sf http://127.0.0.1:4173/ > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:4173/ > /dev/null
+
+      - name: Capture the board in Simulator Safari
+        run: |
+          sudo safaridriver --enable
+          node scripts/ios-sim-board-check.mjs http://127.0.0.1:4173/ "${{ steps.sim.outputs.udid }}" ios-sim-output
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-sim-board-check
+          path: |
+            ios-sim-output
+            preview.log
