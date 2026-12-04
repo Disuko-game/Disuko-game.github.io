@@ -125,9 +125,8 @@ const OBSERVED_MOVE_MS = 1150;
 const INVALID_SET_DOWN_MS = 200;
 // Spare height compact trays (dice already full size) need before the roomy layout returns.
 const COMPACT_TRAY_RELEASE_MARGIN_PX = 64;
-// Roughly what the tight layout saves: a shorter header, plus one status line per opponent row.
+// Roughly what the tight layout saves with its shorter header.
 const TIGHT_HEADER_SAVING_PX = 36;
-const TIGHT_OPPONENT_ROW_SAVING_PX = 15;
 // How far compact tray dice may grow back toward full size when height allows.
 const COMPACT_TRAY_DIE_BOOST_MAX_REM = 0.57;
 // A tray grows slightly more than its dice do, because wells are a touch taller than wide.
@@ -2450,7 +2449,7 @@ function GameScreen({
   const [trayFit, setTrayFit] = useState<{ level: 0 | 1 | 2; dieBoostPx: number }>(() => {
     const viewport = getViewportSize();
 
-    // Level 0 is the roomy layout, 1 trims the trays, 2 also trims the header and opponent rows.
+    // Level 0 is the roomy layout, 1 trims the trays, 2 also trims the header.
     const startCompact = !game.tabletopMode && game.players.length >= 3 && viewport.height <= COMPACT_TRAY_INITIAL_HEIGHT_PX;
 
     return { level: startCompact ? 1 : 0, dieBoostPx: 0 };
@@ -2545,6 +2544,8 @@ function GameScreen({
             : showOnlinePlayerNames
               ? onlineWaitingTurnLabel ?? "Your turn"
               : `${activePlayer.name}'s turn`;
+  // A PC's turn is shown by its glowing tray and action plaque, not by a header message.
+  const showStatusPill = !(game.phase === "playing" && isBotTurn);
   const activePlayerNumber = game.currentPlayerIndex + 1;
   const activePlayerColor = playerColorCssVars[activePlayer.color];
   const conflictDice = useMemo(() => conflictDieIds(game), [game]);
@@ -2830,8 +2831,7 @@ function GameScreen({
 
         if (current.level === 2 && latch.compact !== screenKey) {
           // Leave the tight layout only when compact trays would be comfortable on this screen.
-          const tightSaving = TIGHT_HEADER_SAVING_PX + TIGHT_OPPONENT_ROW_SAVING_PX * (trayCount - 1);
-          const compactBoost = fittedBoost - tightSaving / heightPerBoostPx;
+          const compactBoost = fittedBoost - TIGHT_HEADER_SAVING_PX / heightPerBoostPx;
 
           if (compactBoost >= comfortableBoost + 2) {
             return { level: 1, dieBoostPx: 0 };
@@ -3848,7 +3848,10 @@ function GameScreen({
             </button>
             <div className="game-brand-stack">
               <img className="game-logo" src={logoUrl} alt="Disuko" />
-              <span className={`game-status-pill ${isBotTurn ? "is-bot-turn" : ""}`} aria-live="polite">{gameStatusLabel}</span>
+              {/* Hidden rather than removed on a PC's turn, so the header keeps its height. */}
+              <span className={`game-status-pill ${showStatusPill ? "" : "is-idle"}`} aria-live="polite">
+                {showStatusPill ? gameStatusLabel : "\u00a0"}
+              </span>
             </div>
             <button className="new-game-chip" type="button" onClick={handleHeaderAction}>
               {newGameLabel}
@@ -4350,11 +4353,13 @@ function OpponentTrayStrip({
         const canReroll = trayDice.some((die) => opponentRerollTargets.has(die.id));
         const isActive = game.phase === "playing" && player.id === activePlayer.id;
         const isRerolling = rerollingPlayerId === player.id;
+        const isBot = player.controller?.kind === "bot";
+        // Shown in place of the difficulty label, so a status never changes the row's height.
         const status = canReroll ? "Choose one die"
           : isRerolling ? "Re-rolling"
           : player.id === game.winnerId ? "Winner"
-          : isActive ? (player.controller?.kind === "bot" ? "Thinking…" : "Their turn")
           : "";
+        const actionsLeft = isActive && !isRerolling ? game.actionCredits : 0;
         const rowClassName = [
           `opponent-tray-row opponent-${player.color}`,
           isActive ? "is-active-player" : ""
@@ -4368,33 +4373,44 @@ function OpponentTrayStrip({
             data-reroll-anchor-player-id={player.id}
             key={player.id}
           >
-            <strong className={player.controller?.kind === "bot" ? "player-name-stack is-bot" : "player-name-stack"}>
-              {player.controller?.kind === "bot" ? (
-                <span className="bot-difficulty-label">{botDifficultyLabel(player.controller.difficulty)}</span>
+            <div className="opponent-name-cell">
+              {actionsLeft > 0 ? (
+                <span className="opponent-action-plaque" role="img" aria-label={actionCountLabel}>
+                  <b>{actionsLeft}</b>
+                  <small>{actionsLeft === 1 ? "action" : "actions"}</small>
+                </span>
               ) : null}
-              <span>{showPlayerNames || player.controller?.kind === "bot" ? player.name : `Player ${playerIndex}`}</span>
-            </strong>
-            <div className="opponent-tray-detail">
-              <div className="opponent-tray-summary">
-                {status && <span>{status}</span>}
-                <span>{diceLeftLabel(offBoard.length)}</span>
-                {isActive && !isRerolling && <span>{actionCountLabel}</span>}
-              </div>
-              <DiceRail
-                groups={groupDiceByValue(trayDice)}
-                opponentRerollTargets={opponentRerollTargets}
-                draggingDieId={hiddenDieId}
-                emptyLabel="No dice"
-                readOnly={!canReroll}
-                className="opponent-dice-rail"
-                selectedIds={selectedIds}
-                onGroup={(group) => onGroup(group, player)}
-                onDiePointerDown={onDiePointerDown}
-                onDiePointerMove={onDiePointerMove}
-                onDiePointerUp={onDiePointerUp}
-                onDiePointerCancel={onDiePointerCancel}
-              />
+              <strong className="player-name-stack">
+                {status ? (
+                  <span className="opponent-status-label">{status}</span>
+                ) : player.controller?.kind === "bot" ? (
+                  <span className="bot-difficulty-label">{botDifficultyLabel(player.controller.difficulty)}</span>
+                ) : null}
+                <span>{showPlayerNames || isBot ? player.name : `Player ${playerIndex}`}</span>
+                <span className="opponent-dice-chip" role="img" aria-label={diceLeftLabel(offBoard.length)}>
+                  <svg viewBox="0 0 12 12" aria-hidden="true">
+                    <rect x="0.75" y="0.75" width="10.5" height="10.5" rx="2.6" />
+                    <circle cx="3.9" cy="3.9" r="1.05" />
+                    <circle cx="8.1" cy="8.1" r="1.05" />
+                  </svg>
+                  {offBoard.length}
+                </span>
+              </strong>
             </div>
+            <DiceRail
+              groups={groupDiceByValue(trayDice)}
+              opponentRerollTargets={opponentRerollTargets}
+              draggingDieId={hiddenDieId}
+              emptyLabel="No dice"
+              readOnly={!canReroll}
+              className="opponent-dice-rail"
+              selectedIds={selectedIds}
+              onGroup={(group) => onGroup(group, player)}
+              onDiePointerDown={onDiePointerDown}
+              onDiePointerMove={onDiePointerMove}
+              onDiePointerUp={onDiePointerUp}
+              onDiePointerCancel={onDiePointerCancel}
+            />
           </article>
         );
       })}

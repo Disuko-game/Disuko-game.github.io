@@ -1,4 +1,4 @@
-const CACHE_NAME = "disuko-pwa-8da28ee67a53";
+const CACHE_NAME = "disuko-pwa-c4722cc81a88";
 const APP_SHELL = [
   "./",
   "./logo.png",
