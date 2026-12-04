@@ -855,6 +855,66 @@ export async function loadRoomBundle(roomId: string): Promise<RoomBundle> {
   };
 }
 
+function newGameForRoom(bundle: RoomBundle, seed: string): GameState {
+  const playerCount = bundle.room.player_count as 2 | 3 | 4;
+
+  return newGame({
+    playerCount,
+    seed,
+    tabletopMode: false,
+    opponentRerollEnabled: bundle.room.opponent_reroll_enabled,
+    playerNames: playerNamesForRoom(bundle.players, playerCount, bundle.bots),
+    playerControllers: playerControllersForRoom(bundle.bots, playerCount)
+  });
+}
+
+/** A fresh game for the same seats. The seed changes with every rematch so the dice differ. */
+export function rematchGameForRoom(bundle: RoomBundle): GameState {
+  return newGameForRoom(bundle, `${bundle.room.room_code}-rematch-${bundle.room.state_version + 1}`);
+}
+
+/** Restarts a finished room in place, so every seated player lands in the new game. */
+export async function rematchRoom(bundle: RoomBundle): Promise<RoomBundle> {
+  if (bundle.room.status !== "finished") {
+    return bundle;
+  }
+
+  if (roomSeatCount(bundle.players, bundle.bots) !== bundle.room.player_count) {
+    throw new Error("A player has left, so this game cannot be replayed.");
+  }
+
+  const game = rematchGameForRoom(bundle);
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("disuko_rooms")
+    .update({
+      status: "playing",
+      game_state: game as unknown as Json,
+      state_version: bundle.room.state_version + 1,
+      turn_profile_id: turnProfileIdForGame(bundle.players, game, bundle.bots, bundle.room.host_profile_id),
+      started_at: new Date().toISOString(),
+      finished_at: null
+    })
+    .eq("id", bundle.room.id)
+    .eq("status", "finished")
+    .eq("state_version", bundle.room.state_version)
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    throw error;
+  }
+
+  const nextBundle = await loadRoomBundle(bundle.room.id);
+
+  // No row back means another player restarted first, which is fine, or the update was refused.
+  if (!data && nextBundle.room.status === "finished") {
+    throw new Error("The rematch could not be started.");
+  }
+
+  return nextBundle;
+}
+
 export async function startRoomGame(bundle: RoomBundle): Promise<RoomBundle> {
   if (bundle.room.status !== "lobby") {
     return bundle;
@@ -864,15 +924,7 @@ export async function startRoomGame(bundle: RoomBundle): Promise<RoomBundle> {
     throw new Error("The room needs every seat filled before starting.");
   }
 
-  const playerCount = bundle.room.player_count as 2 | 3 | 4;
-  const game = newGame({
-    playerCount,
-    seed: bundle.room.room_code,
-    tabletopMode: false,
-    opponentRerollEnabled: bundle.room.opponent_reroll_enabled,
-    playerNames: playerNamesForRoom(bundle.players, playerCount, bundle.bots),
-    playerControllers: playerControllersForRoom(bundle.bots, playerCount)
-  });
+  const game = newGameForRoom(bundle, bundle.room.room_code);
   const firstTurnProfileId = turnProfileIdForGame(bundle.players, game, bundle.bots, bundle.room.host_profile_id);
   const supabase = getSupabaseClient();
   const { data, error } = await supabase

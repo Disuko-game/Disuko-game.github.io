@@ -74,6 +74,7 @@ import {
   loadRoomInvites,
   playerIdForSeat,
   roomSeatCount,
+  rematchRoom,
   resignRoom,
   respondToFriendRequest,
   respondToRoomInvite,
@@ -736,6 +737,7 @@ export default function App(): ReactElement {
   if (view === "local-game" && game) {
     return (
       <GameScreen
+        key={game.seed}
         game={game}
         onCommit={(next) => setGame(next)}
         onPlaybackBusyChange={setTablePlayingAction}
@@ -745,6 +747,18 @@ export default function App(): ReactElement {
           setView("home");
         }}
         onNewGame={() => setView("local-setup")}
+        onRematch={() => {
+          setShowMenu(false);
+          setGame(
+            newGame({
+              playerCount: game.players.length as 2 | 3 | 4,
+              tabletopMode: game.tabletopMode,
+              opponentRerollEnabled: game.opponentRerollEnabled,
+              playerNames: game.players.map((player) => player.name),
+              playerControllers: game.players.map((player) => player.controller)
+            })
+          );
+        }}
         newGameLabel="Home"
       >
         {showMenu ? (
@@ -1928,6 +1942,21 @@ function OnlineRoomSession({
     }
   };
 
+  const handleRematch = async () => {
+    if (!bundle) return;
+    setSaving(true);
+    setError(null);
+
+    try {
+      queue.accept(await rematchRoom(bundle));
+    } catch (caughtError) {
+      setError(formatError(caughtError));
+      await refreshRoom();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleInvite = async (friendProfileId: string) => {
     setSaving(true);
     setError(null);
@@ -2112,12 +2141,15 @@ function OnlineRoomSession({
 
   return (
     <GameScreen
+      key={onlineGame.seed}
       game={onlineGame}
       onCommit={(next, base = game) => { setError(null); queue.submit(base, next); }}
       onSelection={(next) => { setError(null); queue.submit(game, next, true); }}
       onOpenMenu={() => setShowMenu(true)}
       onHeaderAction={onExit}
       onNewGame={onExit}
+      onRematch={onlineSeat ? () => void handleRematch() : undefined}
+      rematchBusy={saving}
       newGameLabel="Games"
       onlinePlayerId={onlinePlayerId}
       onlineSync={{ saving: saving || syncing, error }}
@@ -2403,6 +2435,8 @@ function GameScreen({
   onOpenMenu,
   onHeaderAction,
   onNewGame,
+  onRematch,
+  rematchBusy = false,
   newGameLabel = "New",
   onlinePlayerId,
   canResolveOpeningRoll = true,
@@ -2418,6 +2452,8 @@ function GameScreen({
   onOpenMenu: () => void;
   onHeaderAction: () => void;
   onNewGame: () => void;
+  onRematch?: () => void;
+  rematchBusy?: boolean;
   newGameLabel?: string;
   onlinePlayerId?: string;
   canResolveOpeningRoll?: boolean;
@@ -3211,6 +3247,23 @@ function GameScreen({
     onNewGame();
   };
 
+  const handleRematch = onRematch
+    ? () => {
+        clearInvalidMovePreview();
+        onRematch();
+      }
+    : undefined;
+
+  const gameOverActions = (
+    <GameOverActions
+      onRematch={handleRematch}
+      rematchBusy={rematchBusy}
+      onNewGame={handleNewGame}
+      newGameLabel={onlinePlayerId ? "Back to games" : "New game"}
+      onClose={handleHeaderAction}
+    />
+  );
+
   const findRenderedDieCenter = (die: Die): ScreenPoint | null => {
     if (die.row !== null && die.col !== null) {
       const boardDie = document.querySelector<HTMLElement>(
@@ -3974,8 +4027,8 @@ function GameScreen({
         <TurnStartPrompt player={activePlayer} playerNumber={activePlayerNumber} onPlay={() => setTurnPromptOpen(false)} />
       ) : null}
 
-      {winnerCelebration ? <WinnerCelebration layout={winnerCelebration} onNewGame={handleNewGame} /> : null}
-      {game.phase === "draw" ? <DrawAnnouncement onNewGame={handleNewGame} /> : null}
+      {winnerCelebration ? <WinnerCelebration layout={winnerCelebration} actions={gameOverActions} /> : null}
+      {game.phase === "draw" ? <DrawAnnouncement actions={gameOverActions} /> : null}
 
       {onlineSync ? (
         <OnlineGameBanner
@@ -4043,16 +4096,46 @@ function tabletopSlotForPlayer(game: GameState, playerId: string): TabletopSlot 
   return slots[playerIndex] ?? "bottom";
 }
 
-function DrawAnnouncement({ onNewGame }: { onNewGame: () => void }): ReactElement {
+function GameOverActions({
+  onRematch,
+  rematchBusy,
+  onNewGame,
+  newGameLabel,
+  onClose
+}: {
+  onRematch?: () => void;
+  rematchBusy: boolean;
+  onNewGame: () => void;
+  newGameLabel: string;
+  onClose: () => void;
+}): ReactElement {
+  return (
+    <div className="winner-actions">
+      <button className="winner-close-button" type="button" aria-label="Close" onClick={onClose}>
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path d="M3.5 3.5l9 9M12.5 3.5l-9 9" />
+        </svg>
+      </button>
+      <button className={onRematch ? "winner-secondary-button" : undefined} type="button" onClick={onNewGame}>
+        {newGameLabel}
+      </button>
+      {onRematch ? (
+        <button type="button" disabled={rematchBusy} onClick={onRematch}>
+          {rematchBusy ? "Starting…" : "Rematch"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function DrawAnnouncement({ actions }: { actions: ReactNode }): ReactElement {
   return (
     <div className="winner-celebration" aria-hidden={false}>
       <section className="winner-panel draw-panel" role="dialog" aria-labelledby="draw-title">
         <span className="winner-kicker">Game over</span>
         <strong id="draw-title">Draw!</strong>
         <p>No die can be placed.</p>
-        <button type="button" onClick={onNewGame}>
-          New game
-        </button>
+        {actions}
       </section>
     </div>
   );
@@ -4060,10 +4143,10 @@ function DrawAnnouncement({ onNewGame }: { onNewGame: () => void }): ReactElemen
 
 function WinnerCelebration({
   layout,
-  onNewGame
+  actions
 }: {
   layout: WinnerCelebrationLayout;
-  onNewGame: () => void;
+  actions: ReactNode;
 }): ReactElement {
   return (
     <div className="winner-celebration" aria-hidden={false}>
@@ -4084,9 +4167,7 @@ function WinnerCelebration({
         </svg>
         <span className="winner-kicker">Winner</span>
         <strong id="winner-title">{layout.playerName || `Player ${layout.playerNumber}`} won!</strong>
-        <button type="button" onClick={onNewGame}>
-          New game
-        </button>
+        {actions}
       </section>
     </div>
   );

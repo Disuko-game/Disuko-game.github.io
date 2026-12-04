@@ -1942,6 +1942,53 @@ p {
   transition: transform 70ms ease, filter 120ms ease;
 }
 
+.winner-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.winner-panel button.winner-secondary-button {
+  min-height: 2.5rem;
+  border-color: #b98a55;
+  background: linear-gradient(180deg, #fff3d6, #ecd2a2 92%);
+  color: #5d3a1a;
+  font-size: 0.95rem;
+  text-shadow: none;
+}
+
+.winner-panel button.winner-close-button {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.45rem;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  min-width: 0;
+  height: 2.2rem;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #b98a55;
+  border-bottom-width: 3px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fff3d6, #ecd2a2 92%);
+  color: #5d3a1a;
+}
+
+.winner-close-button svg {
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+
+.winner-panel button:disabled {
+  filter: saturate(0.6) brightness(0.95);
+}
+
 .winner-panel button:active,
 .turn-start-card button:active {
   filter: brightness(0.94);

@@ -6,6 +6,7 @@ import {
   currentRoomStatus,
   normalizeAnonymousAuthError,
   optimisticRoomAfterGameCommit,
+  rematchGameForRoom,
   playerNamesForRoom,
   playerControllersForRoom,
   roomSeatCount,
@@ -126,6 +127,19 @@ describe("Disuko multiplayer mapping", () => {
     expect(optimistic?.status).toBe("finished");
     expect(optimistic?.turn_profile_id).toBe("profile-1");
     expect(optimistic?.finished_at).not.toBeNull();
+  });
+
+  it("deals a fresh game to the same seats for a rematch", () => {
+    const finished: GameState = { ...newGame({ skipOpeningRoll: true, playerCount: 2, seed: "first" }), phase: "won", winnerId: "p1" };
+    const finishedRoom = { ...room(finished), status: "finished" as const };
+    const rematch = rematchGameForRoom({ room: finishedRoom, players: roomPlayers(), bots: [], pendingInvites: [] });
+
+    expect(rematch.seed).not.toBe(finished.seed);
+    expect(rematch.seed).toContain(String(finishedRoom.state_version + 1));
+    expect(rematch.winnerId).toBeUndefined();
+    expect(rematch.phase).not.toBe("won");
+    expect(rematch.players.map((player) => player.name)).toEqual(roomPlayers().map((player) => player.profile.display_name));
+    expect(offBoardDice(rematch, "p1")).toHaveLength(18);
   });
 
   it("labels current rooms by async turn state", () => {
