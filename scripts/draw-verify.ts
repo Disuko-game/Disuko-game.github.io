@@ -5,10 +5,10 @@
  *
  *   npx tsx scripts/draw-verify.ts [synthetic=3000] [botGames=60]
  *
- * For every "each player has one die and nothing fits right now" position:
+ * For every "nothing fits right now" position, whatever dice the players hold:
  *  - exhaustively search all move sequences with the engine's legality checks;
  *  - if a rescue exists, isDrawPosition must be false, and the rescue is then
- *    actually played out move by move until the last die is placed and wins;
+ *    actually played out move by move until a die is placed;
  *  - if no rescue exists, isDrawPosition must be true.
  */
 import { runBotTurn } from "../src/game/bot";
@@ -110,7 +110,10 @@ function playRescue(start: GameState, rescue: Rescue): string | undefined {
   const [trayDie] = offBoardDice(ready, player.id);
   trayDie.value = rescue.value; // stands in for rerolling until this value comes up
   const placed = placeDie(ready, trayDie.id, rescue.row, rescue.col);
-  if (placed.phase !== "won" || placed.winnerId !== player.id) return `final placement did not win: ${placed.phase} / ${placed.message}`;
+  const landed = placed.dice.find((die) => die.id === trayDie.id)!;
+  if (landed.row !== rescue.row || landed.col !== rescue.col) return `engine refused the placement: ${placed.message}`;
+  const lastDie = remainingDiceCount(ready, player.id) === 1;
+  if (lastDie && (placed.phase !== "won" || placed.winnerId !== player.id)) return `placing the last die did not win: ${placed.phase}`;
   return undefined;
 }
 
@@ -210,8 +213,9 @@ for (let index = 0; index < botGames; index += 1) {
   while (state.phase === "playing" && state.turnNumber <= 400) {
     const before = state;
     state = runBotTurn(state).state;
-    const lastDie = state.players.every((player) => remainingDiceCount(state, player.id) === 1);
-    if (!lastDie) continue;
+    if (state.phase === "won") continue;
+    // Late game only: with many empty spaces something always fits.
+    if (state.dice.filter((die) => die.row === null).length > 8) continue;
     const probe: GameState = state.phase === "draw" ? { ...copy(state), phase: "playing", actionCredits: 1 } : copy(state);
     if (seenBoards.has(boardKey(probe))) continue;
     seenBoards.add(boardKey(probe));

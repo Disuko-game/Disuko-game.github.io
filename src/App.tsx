@@ -3988,7 +3988,7 @@ function DrawAnnouncement({ onNewGame }: { onNewGame: () => void }): ReactElemen
       <section className="winner-panel draw-panel" role="dialog" aria-labelledby="draw-title">
         <span className="winner-kicker">Game over</span>
         <strong id="draw-title">Draw!</strong>
-        <p>Neither last die can be placed.</p>
+        <p>No die can be placed.</p>
         <button type="button" onClick={onNewGame}>
           New game
         </button>

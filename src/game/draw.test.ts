@@ -28,6 +28,9 @@ const DRAWN_BOARDS = [
 // Nothing fits either space right now, but moving dice opens one.
 const BLOCKED_BUT_PLAYABLE = [".32465", "146523", "6513.4", "314256", "425631", "563142"];
 
+// Four empty spaces, none of which can ever take a die.
+const DEADLOCK_WITH_FOUR_SPACES = ["564213", "43615.", ".13524", "6.5342", "142635", "25146."];
+
 const SOLVED = ["142536", "253614", "361425", "415263", "526341", "634152"];
 
 /** Builds a two-player game from board rows ("." is empty); leftover dice stay in the trays. */
@@ -154,10 +157,36 @@ describe("Disuko draw detection", () => {
     expect(endAction(game).phase).toBe("playing");
   });
 
-  it("is not a draw unless every player is on their last die", () => {
+  it("is not a draw when removing a die from a deadlock reopens its space", () => {
     const game = gameFromRows(withoutDieAt(DRAWN_BOARDS[0], 0, 0));
 
     expect(isDrawPosition(game)).toBe(false);
     expect(endAction(game).phase).toBe("playing");
+  });
+
+  it("recognises a deadlock while players still hold several dice", () => {
+    const game = gameFromRows(DEADLOCK_WITH_FOUR_SPACES);
+
+    expect(detectConflicts(game)).toEqual([]);
+    expect(game.players.map((player) => remainingDiceCount(game, player.id))).toEqual([2, 2]);
+    expect(legalBotActions(game).some((action) => action.type === "place")).toBe(false);
+    expect(isDrawPosition(game)).toBe(true);
+    expect(endAction(game).phase).toBe("draw");
+  });
+
+  it("ends in a draw when a placement deadlocks the board with dice to spare", () => {
+    // Player 1 holds three dice, player 2 holds two; filling row 1 seals the board.
+    const game = gameFromRows(withoutDieAt(DEADLOCK_WITH_FOUR_SPACES, 0, 0));
+    const [dieToPlace] = offBoardDice(game, "p1");
+    dieToPlace.value = 5;
+
+    expect(game.players.map((player) => remainingDiceCount(game, player.id))).toEqual([3, 2]);
+    expect(isDrawPosition(game)).toBe(false);
+
+    const drawn = placeDie(game, dieToPlace.id, 0, 0);
+
+    expect(drawn.phase).toBe("draw");
+    expect(drawn.winnerId).toBeUndefined();
+    expect(drawn.players.map((player) => remainingDiceCount(drawn, player.id))).toEqual([2, 2]);
   });
 });

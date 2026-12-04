@@ -457,22 +457,13 @@ export function isGameOver(state: Pick<GameState, "phase">): boolean {
 const DRAW_SEARCH_STATE_LIMIT = 50_000;
 
 /**
- * A position is drawn when every player is down to their last die and no
- * sequence of legal board moves can ever open a space that accepts a die.
- * Tray dice can be rerolled to any value, so a space is playable as soon as
- * any value fits it.
+ * A position is drawn when no die can ever be placed again: no empty space
+ * accepts any value, and no sequence of legal board moves can open one. It
+ * does not matter how many dice each player still holds. Tray dice can be
+ * rerolled to any value, so a space is playable as soon as any value fits it.
  */
 export function isDrawPosition(state: GameState): boolean {
   if (state.phase !== "playing") {
-    return false;
-  }
-
-  if (state.players.some((player) => remainingDiceCount(state, player.id) !== 1)) {
-    return false;
-  }
-
-  // A conflict can still be challenged off the board, which reopens the game.
-  if (detectConflicts(state).length > 0) {
     return false;
   }
 
@@ -482,6 +473,17 @@ export function isDrawPosition(state: GameState): boolean {
       start[die.row * BOARD_SIZE + die.col] = die.value;
     }
   });
+
+  // Cheap exit for almost every position: some space takes a die right now.
+  // A full board has nothing left to place, so it is not a deadlock either.
+  if (!start.includes(0) || boardHasPlayableSpace(start)) {
+    return false;
+  }
+
+  // A conflict can still be challenged off the board, which reopens the game.
+  if (detectConflicts(state).length > 0) {
+    return false;
+  }
 
   const seen = new Set<string>([start.join("")]);
   const queue: number[][] = [start];
@@ -521,6 +523,16 @@ export function isDrawPosition(state: GameState): boolean {
   }
 
   return true;
+}
+
+function boardHasPlayableSpace(board: number[]): boolean {
+  for (let cell = 0; cell < board.length; cell += 1) {
+    if (board[cell] === 0 && DICE_VALUES.some((value) => valueFitsCell(board, cell, value))) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 function valueFitsCell(board: number[], cell: number, value: number): boolean {

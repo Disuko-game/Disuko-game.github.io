@@ -15,7 +15,7 @@ const games = Number(process.argv[2] ?? 200);
 const maxTurns = Number(process.argv[3] ?? 400);
 const difficulties: BotDifficulty[] = ["very-easy", "easy", "medium", "hard"];
 const outcomes: Record<string, number> = { won: 0, draw: 0, "turn-cap": 0 };
-const draws: Array<{ seed: string; turn: number; board: string[] }> = [];
+const draws: Array<{ seed: string; turn: number; board: string[]; diceLeft: number[] }> = [];
 let lastDiePositions = 0;
 let failures = 0;
 
@@ -64,23 +64,17 @@ for (let index = 0; index < games; index += 1) {
   });
 
   while (state.phase === "playing" && state.turnNumber <= maxTurns) {
-    if (allOnLastDie(state)) {
-      lastDiePositions += 1;
-      if (isDrawPosition(state)) {
-        failures += 1;
-        console.log(`FAIL ${seed}: still playing in a drawn position at turn ${state.turnNumber}`);
-      }
+    if (allOnLastDie(state)) lastDiePositions += 1;
+    if (isDrawPosition(state)) {
+      failures += 1;
+      console.log(`FAIL ${seed}: still playing in a drawn position at turn ${state.turnNumber}`);
     }
     state = runBotTurn(state).state;
   }
 
   if (state.phase === "draw") {
     outcomes.draw += 1;
-    draws.push({ seed, turn: state.turnNumber, board: boardRows(state) });
-    if (!allOnLastDie(state)) {
-      failures += 1;
-      console.log(`FAIL ${seed}: draw declared without every player on their last die`);
-    }
+    draws.push({ seed, turn: state.turnNumber, board: boardRows(state), diceLeft: state.players.map((player) => remainingDiceCount(state, player.id)) });
     if (randomPlayoutFindsPlacement(state, 300, 60)) {
       failures += 1;
       console.log(`FAIL ${seed}: a placement was reachable from a declared draw`);
@@ -94,6 +88,6 @@ for (let index = 0; index < games; index += 1) {
 
 console.log(`games: ${games}`, outcomes);
 console.log(`last-die positions seen while still playing: ${lastDiePositions}`);
-draws.forEach((draw) => console.log(`draw ${draw.seed} turn ${draw.turn}\n  ${draw.board.join("\n  ")}`));
+draws.forEach((draw) => console.log(`draw ${draw.seed} turn ${draw.turn} dice left ${draw.diceLeft.join("+")}\n  ${draw.board.join("\n  ")}`));
 console.log(failures === 0 ? "all checks passed" : `${failures} check(s) FAILED`);
 process.exit(failures === 0 ? 0 : 1);
