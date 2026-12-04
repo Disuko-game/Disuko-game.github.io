@@ -407,6 +407,8 @@ p {
 .game-shell {
   position: relative;
   display: grid;
+  /* A zero minimum stops wide content (the board) from widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   gap: 0.72rem;
   width: min(100%, 34rem);
@@ -2439,6 +2441,7 @@ p {
     grid-column: 1 / -1;
   }
 
+  .board-stage,
   .board-wrap {
     grid-column: 1;
     grid-row: 3;
@@ -4336,4 +4339,162 @@ body {
   .opening-roll-tray {
     transition: none;
   }
+}
+
+/*
+ * Board stage and tray sizing.
+ *
+ * The board is a square fitted inside its stage, so it can never spill past
+ * the screen edge or overlap a tray. Every tray is exactly as wide as its six
+ * wells, and each well keeps one shape, so shrinking the dice for crowded
+ * games never leaves blank wood beside them or stretches the wells.
+ */
+.board-stage {
+  display: grid;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+  place-items: center;
+}
+
+.board-stage > .board-wrap {
+  grid-column: auto;
+  grid-row: auto;
+}
+
+@supports (container-type: size) {
+  .board-stage {
+    container-type: size;
+  }
+
+  .board-stage > .board-wrap,
+  .game-shell.has-compact-trays .board-stage > .board-wrap {
+    align-self: center;
+    justify-self: center;
+    width: min(100cqw, 100cqh);
+    height: auto;
+    max-width: none;
+    max-height: none;
+    aspect-ratio: 1;
+  }
+
+  .game-shell.has-compact-trays .board-stage .board-grid {
+    height: auto;
+    aspect-ratio: 1;
+  }
+}
+
+.rail-value-slot {
+  min-height: 0;
+  aspect-ratio: 1 / 1.06;
+}
+
+/* Opponent rows: name sits against a tray that is sized to its wells. */
+.opponent-tray-row {
+  --opponent-name-min: 3.9rem;
+  /* Keep in step with the horizontal padding and gap of .opponent-dice-rail. */
+  --opponent-rail-pad-x: clamp(0.22rem, 1.2vw, 0.38rem);
+  --opponent-rail-gap-size: var(--opponent-rail-gap, clamp(0.08rem, 0.8vw, 0.16rem));
+  /* Six wells, five gaps, side padding and the 0.22rem side borders. */
+  --opponent-rail-width: calc(
+    6 * var(--opponent-die-max, 2.65rem) + 5 * var(--opponent-rail-gap-size) + 2 * var(--opponent-rail-pad-x) + 0.44rem
+  );
+  grid-template-columns: minmax(var(--opponent-name-min), 1fr) minmax(0, var(--opponent-rail-width));
+  width: 100%;
+}
+
+.game-shell.has-compact-trays .opponent-tray-row {
+  --opponent-name-min: 3.2rem;
+  --opponent-rail-pad-x: clamp(0.12rem, 0.8vw, 0.22rem);
+  grid-template-columns: minmax(var(--opponent-name-min), 1fr) minmax(0, var(--opponent-rail-width));
+}
+
+.opponent-tray-row > strong {
+  justify-self: end;
+  align-items: flex-end;
+  text-align: right;
+}
+
+.opponent-tray-row .opponent-dice-rail {
+  width: 100%;
+}
+
+/* The player's own tray: status line and rail share the wells' width. */
+.control-dock .dice-tray {
+  /* Keep in step with the horizontal padding and gap of .dice-rail-groove. */
+  --tray-rail-pad-x: 0.38rem;
+  --tray-rail-gap: clamp(0.08rem, 1vw, 0.26rem);
+  --tray-rail-width: calc(
+    6 * var(--compact-die-size, 2.55rem) + 5 * var(--tray-rail-gap) + 2 * var(--tray-rail-pad-x) + 0.44rem
+  );
+}
+
+.game-shell.has-compact-trays .control-dock .dice-tray {
+  --tray-rail-pad-x: 0.3rem;
+}
+
+.control-dock .tray-dice-column {
+  justify-items: end;
+}
+
+.control-dock .tray-dice-column > :is(.tray-status-row, .dice-rail-groove) {
+  width: min(100%, var(--tray-rail-width));
+}
+
+@media (max-width: 25rem) {
+  .opponent-tray-row {
+    --opponent-name-min: 3.55rem;
+  }
+}
+
+/* Compact trays grow their dice back toward full size when height allows (set from App.tsx). */
+.game-shell.has-compact-trays {
+  --opponent-die-max: calc(2.08rem + var(--tray-die-boost, 0px));
+  --compact-die-size: min(2.55rem, calc(2.05rem + var(--tray-die-boost, 0px)));
+}
+
+/*
+ * Tight layout for short screens, used only when compact trays still leave the
+ * board short of height: a smaller header, and each opponent's status moves
+ * from above its tray to beside it.
+ */
+.game-shell.has-tight-trays .game-header {
+  grid-template-columns: 2.6rem 1fr 3.2rem;
+}
+
+.game-shell.has-tight-trays .game-brand-stack .game-logo {
+  width: auto;
+  max-width: 100%;
+  max-height: 2.5rem;
+}
+
+.game-shell.has-tight-trays .round-icon {
+  width: 2.6rem;
+  min-height: 2.6rem;
+}
+
+.game-shell.has-tight-trays .new-game-chip {
+  min-height: 2.3rem;
+}
+
+.game-shell.has-tight-trays .opponent-tray-row {
+  grid-template-columns:
+    minmax(var(--opponent-name-min), 1fr)
+    max-content
+    minmax(0, var(--opponent-rail-width));
+  column-gap: 0.4rem;
+}
+
+.game-shell.has-tight-trays .opponent-tray-detail {
+  display: contents;
+}
+
+.game-shell.has-tight-trays .opponent-tray-summary {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: flex-end;
+  justify-content: center;
+  line-height: 1.1;
+  text-align: right;
+  white-space: nowrap;
 }

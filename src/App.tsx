@@ -123,7 +123,15 @@ const LOCAL_BOT_NEXT_ACTION_DELAY_MS = 760;
 const LOCAL_BOT_COMPLETION_ANIMATION_GAP_MS = 180;
 const OBSERVED_MOVE_MS = 1150;
 const INVALID_SET_DOWN_MS = 200;
-const COMPACT_TRAY_RELEASE_MARGIN_PX = 96;
+// Spare height compact trays (dice already full size) need before the roomy layout returns.
+const COMPACT_TRAY_RELEASE_MARGIN_PX = 64;
+// Roughly what the tight layout saves: a shorter header, plus one status line per opponent row.
+const TIGHT_HEADER_SAVING_PX = 36;
+const TIGHT_OPPONENT_ROW_SAVING_PX = 15;
+// How far compact tray dice may grow back toward full size when height allows.
+const COMPACT_TRAY_DIE_BOOST_MAX_REM = 0.57;
+// A tray grows slightly more than its dice do, because wells are a touch taller than wide.
+const TRAY_HEIGHT_PER_DIE_PX = 1.06;
 const COMPLETION_FEEDBACK_COLOR = "var(--blue)";
 const CONFLICT_BLOCKER_FEEDBACK_COLOR = COMPLETION_FEEDBACK_COLOR;
 const INVALID_MOVE_FEEDBACK_COLOR = "#f34c34";
@@ -2439,12 +2447,20 @@ function GameScreen({
   const [turnPromptOpen, setTurnPromptOpen] = useState(false);
   const [botDragAnimation, setBotDragAnimation] = useState<BotDragAnimation | null>(null);
   const [landingDieId, setLandingDieId] = useState<string | null>(null);
-  const [compactTrayLayout, setCompactTrayLayout] = useState(() => {
+  const [trayFit, setTrayFit] = useState<{ level: 0 | 1 | 2; dieBoostPx: number }>(() => {
     const viewport = getViewportSize();
 
-    return !game.tabletopMode && game.players.length >= 3 && viewport.height <= COMPACT_TRAY_INITIAL_HEIGHT_PX;
+    // Level 0 is the roomy layout, 1 trims the trays, 2 also trims the header and opponent rows.
+    const startCompact = !game.tabletopMode && game.players.length >= 3 && viewport.height <= COMPACT_TRAY_INITIAL_HEIGHT_PX;
+
+    return { level: startCompact ? 1 : 0, dieBoostPx: 0 };
   });
+  const compactTrayLayout = trayFit.level >= 1;
+  const tightTrayLayout = trayFit.level === 2;
   const shellRef = useRef<HTMLElement | null>(null);
+  // The screen size at which each layout last proved too cramped. A layout is not retried on the
+  // same screen, so a misjudged estimate can never make the trays flip back and forth.
+  const trayFitLatchRef = useRef<{ roomy: string | null; compact: string | null }>({ roomy: null, compact: null });
   const onCommitRef = useRef(onCommit);
   const invalidMovePreviewId = useRef(0);
   const invalidMovePreviewTimer = useRef<number | null>(null);
@@ -2754,7 +2770,7 @@ function GameScreen({
 
   useLayoutEffect(() => {
     if (game.tabletopMode || game.players.length < 3) {
-      setCompactTrayLayout(false);
+      setTrayFit((current) => (current.level || current.dieBoostPx ? { level: 0, dieBoostPx: 0 } : current));
       return;
     }
 
@@ -2767,31 +2783,64 @@ function GameScreen({
     let animationFrame = 0;
 
     const measureLayout = () => {
-      const opponentTray = shell.querySelector<HTMLElement>(".opponent-tray-zone");
-      const board = shell.querySelector<HTMLElement>(".board-wrap");
-      const activeTray = shell.querySelector<HTMLElement>(".side-stack");
+      const stage = shell.querySelector<HTMLElement>(".board-stage");
+      const stageRect = stage?.getBoundingClientRect();
 
-      if (!opponentTray || !board || !activeTray) {
+      if (!stageRect || stageRect.width < 1) {
         return;
       }
 
-      const visualViewportHeight = window.visualViewport?.height ?? window.innerHeight;
-      const viewportHeight = Math.min(window.innerHeight, visualViewportHeight);
-      const shellRect = shell.getBoundingClientRect();
-      const opponentRect = opponentTray.getBoundingClientRect();
-      const boardRect = board.getBoundingClientRect();
-      const activeTrayRect = activeTray.getBoundingClientRect();
-      const shellHeight = Math.min(shellRect.height, viewportHeight - Math.max(0, shellRect.top));
-      const contentBottom = Math.max(boardRect.bottom, activeTrayRect.bottom, opponentRect.bottom) - shellRect.top;
-      const topCollision = boardRect.top < opponentRect.bottom + 4;
-      const bottomCollision = activeTrayRect.top < boardRect.bottom + 4;
-      const overflow = contentBottom > shellHeight + 2;
+      // The board is a square fitted inside its stage, so it is height-limited
+      // (and smaller than the screen allows) whenever the stage is wider than
+      // it is tall. Compact trays hand that height back to the board, then
+      // grow their dice again to use whatever height the board cannot.
+      const spareHeight = stageRect.height - stageRect.width;
+      const rootFontSize = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+      const maxDieBoost = COMPACT_TRAY_DIE_BOOST_MAX_REM * rootFontSize;
+      const trayCount = game.players.length;
+      const heightPerBoostPx = trayCount * TRAY_HEIGHT_PER_DIE_PX;
+      // Compact trays whose dice cannot regain half their size are too cramped: go tight instead.
+      const comfortableBoost = maxDieBoost / 2;
+      const screenKey = `${shell.clientWidth}x${shell.clientHeight}:${trayCount}`;
 
-      setCompactTrayLayout((current) => {
-        const releaseStillTight = current && contentBottom > shellHeight - COMPACT_TRAY_RELEASE_MARGIN_PX;
-        const shouldCompact = topCollision || bottomCollision || overflow || releaseStillTight;
+      setTrayFit((current) => {
+        const latch = trayFitLatchRef.current;
 
-        return current === shouldCompact ? current : shouldCompact;
+        if (current.level === 0) {
+          if (spareHeight >= -2) return current;
+          latch.roomy = screenKey;
+          return { level: 1, dieBoostPx: 0 };
+        }
+
+        if (
+          current.level === 1
+          && latch.roomy !== screenKey
+          && current.dieBoostPx >= maxDieBoost - 1
+          && spareHeight >= COMPACT_TRAY_RELEASE_MARGIN_PX
+        ) {
+          return { level: 0, dieBoostPx: 0 };
+        }
+
+        const fittedBoost = current.dieBoostPx + spareHeight / heightPerBoostPx;
+
+        if (current.level === 1 && fittedBoost < comfortableBoost) {
+          latch.compact = screenKey;
+          return { level: 2, dieBoostPx: 0 };
+        }
+
+        if (current.level === 2 && latch.compact !== screenKey) {
+          // Leave the tight layout only when compact trays would be comfortable on this screen.
+          const tightSaving = TIGHT_HEADER_SAVING_PX + TIGHT_OPPONENT_ROW_SAVING_PX * (trayCount - 1);
+          const compactBoost = fittedBoost - tightSaving / heightPerBoostPx;
+
+          if (compactBoost >= comfortableBoost + 2) {
+            return { level: 1, dieBoostPx: 0 };
+          }
+        }
+
+        const dieBoostPx = Math.round(Math.min(maxDieBoost, Math.max(0, fittedBoost)) * 2) / 2;
+
+        return Math.abs(dieBoostPx - current.dieBoostPx) < 0.5 ? current : { level: current.level, dieBoostPx };
       });
     };
 
@@ -2810,6 +2859,9 @@ function GameScreen({
 
     const resizeObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(queueMeasure);
     resizeObserver?.observe(shell);
+    // The stage resizes whenever the trays do, which re-checks the fit after each adjustment.
+    const boardStage = shell.querySelector<HTMLElement>(".board-stage");
+    if (boardStage) resizeObserver?.observe(boardStage);
     window.addEventListener("resize", queueMeasure);
     window.addEventListener("orientationchange", queueMeasure);
     window.visualViewport?.addEventListener("resize", queueMeasure);
@@ -3753,9 +3805,15 @@ function GameScreen({
       aria-busy={!diceRendererReady}
       className={`game-shell ${game.tabletopMode ? "is-tabletop" : ""} ${isBotTurn ? "is-pc-turn" : ""} ${
         compactTrayLayout ? "has-compact-trays" : ""
-      } ${diceRendererReady ? "" : "is-dice-loading"}`}
+      } ${tightTrayLayout ? "has-tight-trays" : ""} ${diceRendererReady ? "" : "is-dice-loading"}`}
       ref={shellRef}
-      style={game.tabletopMode ? ({ "--active-player-color": activePlayerColor } as CSSProperties) : undefined}
+      style={
+        game.tabletopMode
+          ? ({ "--active-player-color": activePlayerColor } as CSSProperties)
+          : compactTrayLayout && trayFit.dieBoostPx > 0
+            ? ({ "--tray-die-boost": `${trayFit.dieBoostPx}px` } as CSSProperties)
+            : undefined
+      }
     >
       <Suspense fallback={null}>
         <LiveDice3DLayer onReady={handleDiceRendererReady} />
@@ -3815,7 +3873,7 @@ function GameScreen({
             onDiePointerCancel={handleDiePointerCancel}
           />
 
-          {board}
+          <div className="board-stage">{board}</div>
 
           <div className="side-stack">
             <section className="control-dock" aria-label="Game controls">
