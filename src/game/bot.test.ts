@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyBotAction,
   chooseBotAction,
+  chooseSearchBotAction,
   expectedOpponentRerollValueControlGain,
   isOpeningValueControlState,
   legalBotActions,
@@ -125,7 +126,7 @@ describe("Disuko bots", () => {
     )).toBeGreaterThan(0);
   });
 
-  it("has hard reroll an opponent's final matching value to create a monopoly", () => {
+  it("has the fallback search bot reroll an opponent's final matching value to create a monopoly", () => {
     const game = newGame({
       skipOpeningRoll: true,
       playerCount: 2,
@@ -139,7 +140,7 @@ describe("Disuko bots", () => {
     opponentFive.value = 5;
     game.dice = [...ownFives, opponentFive];
 
-    expect(chooseBotAction(game, "hard")).toEqual({
+    expect(chooseSearchBotAction(game)).toEqual({
       type: "reroll",
       dieIds: [opponentFive.id]
     });
@@ -247,7 +248,7 @@ describe("Disuko bots", () => {
     expect(offBoardDice(game, "p1")).toHaveLength(2);
   });
 
-  it("has hard move into a spatial completion before refilling a high-value vacancy", () => {
+  it("has the fallback search bot move into a spatial completion before refilling a high-value vacancy", () => {
     const game = actionBankGame("hard-action-bank");
     const sourceDie = getDieAt(game, 0, 0);
     const replacementDie = offBoardDice(game, "p1").find((die) => die.value === 1);
@@ -255,7 +256,7 @@ describe("Disuko bots", () => {
     expect(sourceDie?.value).toBe(1);
     expect(replacementDie).toBeDefined();
 
-    const setup = chooseBotAction(game, "hard");
+    const setup = chooseSearchBotAction(game);
 
     expect(setup).toEqual({ type: "move", dieId: sourceDie?.id, row: 4, col: 5 });
 
@@ -263,7 +264,7 @@ describe("Disuko bots", () => {
     expect(afterSetup.lastAction?.completedKeys).toContain("row:4");
     expect(afterSetup.actionCredits).toBe(1);
 
-    const replacement = chooseBotAction(afterSetup, "hard");
+    const replacement = chooseSearchBotAction(afterSetup);
     expect(replacement).toEqual({ type: "place", dieId: replacementDie?.id, row: 0, col: 0 });
 
     const afterReplacement = applyBotAction(afterSetup, replacement);
@@ -271,6 +272,48 @@ describe("Disuko bots", () => {
       expect.arrayContaining(["row:0", "column:0", "box:0"])
     );
     expect(afterReplacement.actionCredits).toBe(3);
+  });
+
+  it("has hard win outright from a position with a completion on offer", () => {
+    const result = runBotTurn(actionBankGame("hard-action-bank"), { difficulty: "hard", maxActions: 8 });
+
+    expect(result.state.phase).toBe("won");
+    expect(result.state.winnerId).toBe("p1");
+  });
+
+  it.each([false, true])(
+    "has hard hold back a number the opponent has no way to play (opponent reroll %s)",
+    (opponentRerollEnabled) => {
+      const game = shutOutGame("hard-holds-a-cornered-number", opponentRerollEnabled);
+      const action = chooseBotAction(game, "hard");
+      const placedValue = action.type === "place"
+        ? game.dice.find((die) => die.id === action.dieId)?.value
+        : undefined;
+
+      expect(offBoardDice(game, "p2").some((die) => die.value === 5)).toBe(false);
+      expect(game.dice.some((die) => isOnBoard(die) && die.value === 5)).toBe(false);
+      expect(action.type).toBe("place");
+      expect(placedValue).not.toBe(5);
+    }
+  );
+
+  it.each([2, 3, 4] as const)("has hard play a whole %i-player game with legal actions only", (playerCount) => {
+    let game = newGame({
+      skipOpeningRoll: true,
+      playerCount,
+      seed: `hard-full-game-${playerCount}`,
+      opponentRerollEnabled: playerCount !== 3
+    });
+
+    for (let step = 0; step < 400 && game.phase === "playing"; step += 1) {
+      const action = chooseBotAction(game, "hard");
+
+      assertActionIsLegal(game, action);
+      game = applyBotAction(game, action);
+      expect(game.message).not.toBe("invalid move");
+    }
+
+    expect(game.dice.filter(isOnBoard).length).toBeGreaterThan(12);
   });
 
   it("forces a safe handoff when the bot-turn action guard is reached", () => {
@@ -345,6 +388,25 @@ function comboGame(seed: string): GameState {
     die.value = (col + 1) as DiceValue;
     die.row = 0;
     die.col = col;
+  });
+
+  return game;
+}
+
+/** Player one holds three fives; player two has none, and no five is on the board to move. */
+function shutOutGame(seed: string, opponentRerollEnabled: boolean): GameState {
+  const game = newGame({ skipOpeningRoll: true, playerCount: 2, seed, opponentRerollEnabled });
+  const mine = game.dice.filter((die) => die.ownerId === "p1").slice(0, 8);
+  const theirs = game.dice.filter((die) => die.ownerId === "p2").slice(0, 8);
+  const board = game.dice.filter((die) => die.ownerId === "p2").slice(8, 12);
+
+  game.dice = [...mine, ...theirs, ...board];
+  ([5, 5, 5, 1, 2, 3, 4, 6] as DiceValue[]).forEach((value, index) => { mine[index].value = value; });
+  ([1, 2, 3, 4, 6, 6, 1, 2] as DiceValue[]).forEach((value, index) => { theirs[index].value = value; });
+  ([[0, 0, 1], [1, 2, 2], [3, 4, 3], [5, 1, 4]] as Array<[number, number, DiceValue]>).forEach(([row, col, value], index) => {
+    board[index].row = row;
+    board[index].col = col;
+    board[index].value = value;
   });
 
   return game;

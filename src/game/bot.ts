@@ -15,6 +15,7 @@ import {
   wouldMoveDieConflict,
   wouldPlaceDieConflict
 } from "./engine";
+import { chooseExpertAction } from "./expertBot";
 import { boxIndex } from "./geometry";
 import { nextRandom, seedToState } from "./rng";
 import {
@@ -141,6 +142,19 @@ export function applyBotAction(state: GameState, action: BotAction): GameState {
 
 /** Chooses one deterministic action at the requested difficulty. */
 export function chooseBotAction(state: GameState, difficulty: BotDifficulty): BotAction {
+  return chooseAction(state, difficulty, true);
+}
+
+/**
+ * The previous hard bot (a beam search over engine states). It remains the
+ * fallback for positions the planner does not model, and the yardstick the
+ * planner is measured against.
+ */
+export function chooseSearchBotAction(state: GameState): BotAction {
+  return chooseAction(state, "hard", false);
+}
+
+function chooseAction(state: GameState, difficulty: BotDifficulty, usePlanner: boolean): BotAction {
   const actions = legalBotActions(state);
 
   if (actions.length === 0) {
@@ -185,7 +199,11 @@ export function chooseBotAction(state: GameState, difficulty: BotDifficulty): Bo
     );
   }
 
-  return chooseHardAction(state, strategic);
+  const planned = usePlanner
+    ? chooseExpertAction(state, seedToState(`${decisionSignature(state)}|planner`))
+    : null;
+
+  return planned ?? chooseHardAction(state, strategic);
 }
 
 /**
