@@ -64,13 +64,11 @@ import {
   currentRoomStatus,
   deleteRoom,
   inviteFriendToRoom,
-  joinRoom,
-  joinRoomByCode,
+  quickMatch,
   leaveRoom,
   loadCurrentProfile,
   loadCurrentRooms,
   loadFriendsState,
-  loadPublicRooms,
   loadRoomInvites,
   playerIdForSeat,
   roomSeatCount,
@@ -86,7 +84,6 @@ import {
   type CurrentRoomSummary,
   type FriendSummary,
   type FriendsState,
-  type PublicRoomSummary,
   type RoomBundle,
   type RoomInviteSummary,
   type RoomVisibility
@@ -206,7 +203,7 @@ type SetupStartOptions = {
   opponentRerollEnabled: boolean;
 };
 
-type AppView = "home" | "local-setup" | "local-game" | "online-games" | "online-create" | "online-join" | "friends" | "settings";
+type AppView = "home" | "local-setup" | "local-game" | "online-games" | "online-create" | "friends" | "settings";
 type TabletopSlot = "top" | "right" | "bottom" | "left";
 type CompletionRewardPhase = "highlight" | "bonus";
 type InvalidReturnKind = "move" | "place";
@@ -215,14 +212,12 @@ type CreateGameRequest = {
   playerCount: 2 | 3 | 4;
   invitedProfileIds: string[];
   botSeats: Array<{ seatIndex: number; difficulty: BotDifficulty; name?: string }>;
-  hasOpenSeats: boolean;
   opponentRerollEnabled: boolean;
 };
 
 interface OnlineDashboardData {
   friendsState: FriendsState;
   currentRooms: CurrentRoomSummary[];
-  publicRooms: PublicRoomSummary[];
   roomInvites: RoomInviteSummary[];
 }
 
@@ -371,7 +366,6 @@ export default function App(): ReactElement {
   const [profileName, setProfileName] = useState("");
   const [friendsState, setFriendsState] = useState<FriendsState>(emptyFriendsState);
   const [currentRooms, setCurrentRooms] = useState<CurrentRoomSummary[]>([]);
-  const [publicRooms, setPublicRooms] = useState<PublicRoomSummary[]>([]);
   const [roomInvites, setRoomInvites] = useState<RoomInviteSummary[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [onlineLoading, setOnlineLoading] = useState(true);
@@ -381,11 +375,6 @@ export default function App(): ReactElement {
     () => currentRooms.map((summary) => summary.room.id).sort().join("|"),
     [currentRooms]
   );
-  const joinablePublicRooms = useMemo(() => {
-    const currentRoomIds = new Set(currentRooms.map((summary) => summary.room.id));
-
-    return publicRooms.filter((summary) => !currentRoomIds.has(summary.room.id));
-  }, [currentRooms, publicRooms]);
   const hasOnlineAlert = profile
     ? roomInvites.length > 0 || currentRooms.some((summary) => currentRoomStatus(summary.room, profile.id, summary.bots) === "your-turn")
     : false;
@@ -429,7 +418,6 @@ export default function App(): ReactElement {
   const applyDashboardData = (data: OnlineDashboardData) => {
     setFriendsState(data.friendsState);
     setCurrentRooms(data.currentRooms);
-    setPublicRooms(data.publicRooms);
     setRoomInvites(data.roomInvites);
   };
 
@@ -573,7 +561,7 @@ export default function App(): ReactElement {
     }
   };
 
-  const handleCreateOnlineGame = async ({ playerCount, invitedProfileIds, botSeats, hasOpenSeats, opponentRerollEnabled }: CreateGameRequest) => {
+  const handleCreateOnlineGame = async ({ playerCount, invitedProfileIds, botSeats, opponentRerollEnabled }: CreateGameRequest) => {
     if (!profile) {
       return;
     }
@@ -584,7 +572,7 @@ export default function App(): ReactElement {
     try {
       const bundle = await createRoom(profile.id, {
         playerCount,
-        visibility: hasOpenSeats ? "public" : "private",
+        visibility: "private",
         botSeats,
         opponentRerollEnabled
       });
@@ -599,7 +587,7 @@ export default function App(): ReactElement {
     }
   };
 
-  const handleJoinByCode = async (joinCode: string) => {
+  const handleQuickMatch = async () => {
     if (!profile) {
       return;
     }
@@ -608,25 +596,8 @@ export default function App(): ReactElement {
     setOnlineError(null);
 
     try {
-      const bundle = await joinRoomByCode(profile.id, joinCode);
-      setActiveRoomId(bundle.room.id);
-    } catch (caughtError) {
-      setOnlineError(formatError(caughtError));
-    } finally {
-      setOnlineBusy(false);
-    }
-  };
-
-  const handleJoinRoom = async (roomId: string) => {
-    if (!profile) {
-      return;
-    }
-
-    setOnlineBusy(true);
-    setOnlineError(null);
-
-    try {
-      const bundle = await joinRoom(profile.id, roomId);
+      const bundle = await quickMatch(profile.id);
+      await refreshDashboard(profile);
       setActiveRoomId(bundle.room.id);
     } catch (caughtError) {
       setOnlineError(formatError(caughtError));
@@ -801,7 +772,7 @@ export default function App(): ReactElement {
         onAcceptInvite={(invite) => void handleRoomInvite(invite, "accepted")}
         onDeclineInvite={(invite) => void handleRoomInvite(invite, "declined")}
         onCreate={() => setView("online-create")}
-        onJoin={() => setView("online-join")}
+        onQuickMatch={() => void handleQuickMatch()}
         onRefresh={() => void refreshDashboard(profile)}
       />
     );
@@ -816,20 +787,6 @@ export default function App(): ReactElement {
         error={onlineError}
         onBack={() => setView("online-games")}
         onCreate={(request) => void handleCreateOnlineGame(request)}
-      />
-    );
-  }
-
-  if (view === "online-join" && profile) {
-    return (
-      <OnlineJoinGameScreen
-        rooms={joinablePublicRooms}
-        busy={onlineBusy}
-        error={onlineError}
-        onBack={() => setView("online-games")}
-        onJoinByCode={(joinCode) => void handleJoinByCode(joinCode)}
-        onJoinRoom={(roomId) => void handleJoinRoom(roomId)}
-        onRefresh={() => void refreshDashboard(profile)}
       />
     );
   }
@@ -917,21 +874,19 @@ const emptyFriendsState: FriendsState = {
 };
 
 function isOnlineView(view: AppView): boolean {
-  return view === "online-games" || view === "online-create" || view === "online-join" || view === "friends";
+  return view === "online-games" || view === "online-create" || view === "friends";
 }
 
 async function loadOnlineDashboard(profileId: string): Promise<OnlineDashboardData> {
-  const [friendsState, currentRooms, publicRooms, roomInvites] = await Promise.all([
+  const [friendsState, currentRooms, roomInvites] = await Promise.all([
     loadFriendsState(profileId),
     loadCurrentRooms(profileId),
-    loadPublicRooms(),
     loadRoomInvites(profileId)
   ]);
 
   return {
     friendsState,
     currentRooms,
-    publicRooms,
     roomInvites
   };
 }
@@ -1128,7 +1083,7 @@ function OnlineGamesScreen({
   onAcceptInvite,
   onDeclineInvite,
   onCreate,
-  onJoin,
+  onQuickMatch,
   onRefresh,
   onExit
 }: {
@@ -1142,7 +1097,7 @@ function OnlineGamesScreen({
   onAcceptInvite: (invite: RoomInviteSummary) => void;
   onDeclineInvite: (invite: RoomInviteSummary) => void;
   onCreate: () => void;
-  onJoin: () => void;
+  onQuickMatch: () => void;
   onRefresh: () => void;
   onExit: (summary: CurrentRoomSummary) => void;
 }): ReactElement {
@@ -1154,8 +1109,8 @@ function OnlineGamesScreen({
           <button className="primary-button" data-tone="green" type="button" disabled={busy} onClick={onCreate}>
             Create game
           </button>
-          <button className="secondary-button" data-tone="blue" type="button" disabled={busy} onClick={onJoin}>
-            Join game
+          <button className="secondary-button" data-tone="blue" type="button" disabled={busy} onClick={onQuickMatch}>
+            {busy ? "Finding…" : "Quick match"}
           </button>
           <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={busy} onClick={onRefresh}>
             Refresh
@@ -1216,75 +1171,6 @@ function RoomInviteList({
         ))}
       </div>
     </section>
-  );
-}
-
-function OnlineJoinGameScreen({
-  rooms,
-  busy,
-  error,
-  onBack,
-  onJoinByCode,
-  onJoinRoom,
-  onRefresh
-}: {
-  rooms: PublicRoomSummary[];
-  busy: boolean;
-  error: string | null;
-  onBack: () => void;
-  onJoinByCode: (joinCode: string) => void;
-  onJoinRoom: (roomId: string) => void;
-  onRefresh: () => void;
-}): ReactElement {
-  const [joinCode, setJoinCode] = useState("");
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    onJoinByCode(joinCode);
-  };
-
-  return (
-    <OnlineFrame title="Join game" onBack={onBack}>
-      {error ? <p className="setup-warning" role="alert">{error}</p> : null}
-      <div className="online-stack">
-        <section className="online-card">
-          <h2>Join by code</h2>
-          <form className="online-inline-form" onSubmit={handleSubmit}>
-            <input
-              aria-label="Room code"
-              placeholder="Room code"
-              value={joinCode}
-              onChange={(event) => setJoinCode(event.currentTarget.value.toUpperCase())}
-            />
-            <button className="primary-button" data-tone="blue" type="submit" disabled={busy || !joinCode.trim()}>
-              Join
-            </button>
-          </form>
-        </section>
-        <section className="online-card">
-          <div className="online-card-title-row">
-            <h2>Open games</h2>
-            <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={busy} onClick={onRefresh}>
-              Refresh
-            </button>
-          </div>
-          {rooms.length === 0 ? <p className="online-empty">No open games.</p> : null}
-          <div className="online-list">
-            {rooms.map((summary) => (
-              <article className="online-list-item" key={summary.room.id}>
-                <div>
-                  <strong>{summary.host ? `${summary.host.display_name}’s game` : "Open game"}</strong>
-                  <span>{summary.joinedSeats}/{summary.room.player_count} seats filled</span>
-                </div>
-                <button className="secondary-button online-small-button" data-tone="green" type="button" disabled={busy} onClick={() => onJoinRoom(summary.room.id)}>
-                  Join
-                </button>
-              </article>
-            ))}
-          </div>
-        </section>
-      </div>
-    </OnlineFrame>
   );
 }
 
@@ -1444,61 +1330,39 @@ function OnlineCreateGameScreen({
   onCreate: (request: CreateGameRequest) => void;
 }): ReactElement {
   type OnlineGuestSlot =
-    | { kind: "disabled" }
-    | { kind: "open" }
-    | { kind: "friend"; profile: DisukoProfileRow }
+    | { kind: "friend"; profile: DisukoProfileRow | null }
     | { kind: "bot"; difficulty: BotDifficulty };
 
+  const [playerCount, setPlayerCount] = useState<2 | 3 | 4>(2);
   const [guestSlots, setGuestSlots] = useState<OnlineGuestSlot[]>([
-    { kind: "open" },
-    { kind: "disabled" },
-    { kind: "disabled" }
+    { kind: "friend", profile: null },
+    { kind: "friend", profile: null },
+    { kind: "friend", profile: null }
   ]);
   const [opponentRerollEnabled, setOpponentRerollEnabled] = useState(false);
   const [pickerIndex, setPickerIndex] = useState<number | null>(null);
-  const enabledGuests = guestSlots.filter((slot) => slot.kind !== "disabled");
-  const playerCount = (1 + enabledGuests.length) as 2 | 3 | 4;
-  const invitedProfileIds = enabledGuests
-    .filter((slot): slot is Extract<OnlineGuestSlot, { kind: "friend" }> => slot.kind === "friend")
-    .map((slot) => slot.profile.id);
+  const activeGuests = guestSlots.slice(0, playerCount - 1);
+  const invitedProfileIds = activeGuests.flatMap((slot) => slot.kind === "friend" && slot.profile ? [slot.profile.id] : []);
   let onlinePcNumber = 0;
-  const botSeats = guestSlots.flatMap((slot, index) => {
+  const botSeats = activeGuests.flatMap((slot, index) => {
     if (index === 0 || slot.kind !== "bot") return [];
     onlinePcNumber += 1;
     return [{ seatIndex: index + 1, difficulty: slot.difficulty, name: botDisplayName(slot.difficulty, onlinePcNumber) }];
   });
   const pcNumberForGuestSlot = (slotIndex: number) =>
-    guestSlots.slice(0, slotIndex + 1).filter((slot) => slot.kind === "bot").length;
-  const hasOpenSeats = enabledGuests.some((slot) => slot.kind === "open");
+    activeGuests.slice(0, slotIndex + 1).filter((slot) => slot.kind === "bot").length;
+  const friendNotChosen = activeGuests.some((slot) => slot.kind === "friend" && !slot.profile);
 
   const updateGuestSlot = (index: number, nextSlot: OnlineGuestSlot) => {
-    setGuestSlots((currentSlots) => currentSlots.map((slot, slotIndex) => {
-      if (slotIndex === index) return nextSlot;
-      if (nextSlot.kind !== "disabled" && slotIndex < index && slot.kind === "disabled") return { kind: "open" };
-      if (nextSlot.kind === "disabled" && slotIndex > index) return { kind: "disabled" };
-      return slot;
-    }));
+    setGuestSlots((currentSlots) => currentSlots.map((slot, slotIndex) => slotIndex === index ? nextSlot : slot));
   };
 
-  const enableGuestSlot = (index: number) => {
-    updateGuestSlot(index, { kind: "open" });
-  };
-
-  const removeGuestSlot = (index: number) => {
-    if (index === 0) {
-      updateGuestSlot(index, { kind: "open" });
-      return;
-    }
-
-    updateGuestSlot(index, { kind: "disabled" });
-  };
-
-  const chooseFriend = (friendProfile: DisukoProfileRow | null) => {
+  const chooseFriend = (friendProfile: DisukoProfileRow) => {
     if (pickerIndex === null) {
       return;
     }
 
-    updateGuestSlot(pickerIndex, friendProfile ? { kind: "friend", profile: friendProfile } : { kind: "open" });
+    updateGuestSlot(pickerIndex, { kind: "friend", profile: friendProfile });
     setPickerIndex(null);
   };
 
@@ -1508,83 +1372,91 @@ function OnlineCreateGameScreen({
     }
 
     const selectedIds = new Set(
-      guestSlots.flatMap((slot, index) => index !== pickerIndex && slot.kind === "friend" ? [slot.profile.id] : [])
+      activeGuests.flatMap((slot, index) => index !== pickerIndex && slot.kind === "friend" && slot.profile ? [slot.profile.id] : [])
     );
 
     return friends.filter((friend) => !selectedIds.has(friend.profile.id));
-  }, [friends, guestSlots, pickerIndex]);
+  }, [friends, guestSlots, pickerIndex, playerCount]);
 
   return (
     <OnlineFrame title="Create game" onBack={onBack}>
       {error ? <p className="setup-warning" role="alert">{error}</p> : null}
       <div className="online-stack">
         <section className="online-card create-game-card">
-          <div className="create-slot-grid" aria-label="Player slots">
-            <article className="create-slot is-you">
-              <strong>{profile.display_name}</strong>
-              <span>Host</span>
+          <section className="setup-section" aria-labelledby="online-player-count-label">
+            <div className="setup-section-heading">
+              <strong id="online-player-count-label">Players</strong>
+            </div>
+            <div className="count-selector" role="group" aria-label="Player count">
+              {[2, 3, 4].map((count) => (
+                <button
+                  aria-pressed={playerCount === count}
+                  className={playerCount === count ? "is-active" : ""}
+                  key={count}
+                  type="button"
+                  onClick={() => setPlayerCount(count as 2 | 3 | 4)}
+                >
+                  {count}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className="seat-list online-seat-list" aria-label="Online player seats">
+            <article className="seat-card is-you" style={{ "--seat-color": playerColorCssVars.blue } as CSSProperties}>
+              <div className="seat-card-heading">
+                <strong>{profile.display_name}</strong>
+                <span className="seat-number" aria-label="Seat 1">P1</span>
+              </div>
             </article>
-            {guestSlots.map((slot, index) => (
-              <article className={`create-slot is-${slot.kind} ${index === 0 ? "is-required-player" : ""}`} key={index}>
-                {slot.kind !== "disabled" ? (
-                  <>
-                    <div className="create-slot-content">
-                      <strong>
-                        {slot.kind === "friend"
-                          ? slot.profile.display_name
-                          : slot.kind === "bot"
-                            ? botDisplayName(slot.difficulty, pcNumberForGuestSlot(index))
-                            : "Open seat"}
-                      </strong>
-                      <span>
-                        {slot.kind === "friend" ? "Friend" : index === 0 ? "Human player" : `Player ${index + 2}`}
-                      </span>
-                    </div>
-                    <div className={`seat-type-switch online-seat-switch ${index === 0 ? "is-player-only" : ""}`} role="group" aria-label={`Player ${index + 2} type`}>
-                      <button
-                        aria-pressed={slot.kind === "open" || slot.kind === "friend"}
-                        className={slot.kind === "open" || slot.kind === "friend" ? "is-active" : ""}
-                        type="button"
-                        onClick={() => setPickerIndex(index)}
-                      >
-                        Player
-                      </button>
-                      {index > 0 ? (
-                      <button
-                        aria-pressed={slot.kind === "bot"}
-                        className={slot.kind === "bot" ? "is-active" : ""}
-                        type="button"
-                        onClick={() => updateGuestSlot(index, {
-                          kind: "bot",
-                          difficulty: slot.kind === "bot" ? slot.difficulty : "medium"
-                        })}
-                      >
-                        PC
-                      </button>
-                      ) : null}
-                    </div>
-                    {slot.kind === "bot" ? (
-                      <BotDifficultySelector
-                        value={slot.difficulty}
-                        onChange={(difficulty) => updateGuestSlot(index, { kind: "bot", difficulty })}
-                      />
-                    ) : null}
-                    {index > 0 ? (
-                      <button
-                        aria-label={`Remove Player ${index + 2} seat`}
-                        className="create-slot-remove"
-                        type="button"
-                        onClick={() => removeGuestSlot(index)}
-                      >
-                        &times;
-                      </button>
-                    ) : null}
-                  </>
-                ) : (
-                  <button className="create-slot-add" type="button" onClick={() => enableGuestSlot(index)}>
-                    <strong>Add player {index + 2}</strong>
+            {activeGuests.map((slot, index) => (
+              <article
+                className={`seat-card ${slot.kind === "bot" ? "is-bot" : ""}`}
+                key={index}
+                style={{ "--seat-color": playerColorCssVars[["red", "green", "yellow"][index] as PlayerColor] } as CSSProperties}
+              >
+                <div className="seat-card-heading">
+                  <strong>
+                    {slot.kind === "friend"
+                      ? slot.profile?.display_name ?? "Friend"
+                      : botDisplayName(slot.difficulty, pcNumberForGuestSlot(index))}
+                  </strong>
+                  <span className="seat-number" aria-label={`Seat ${index + 2}`}>P{index + 2}</span>
+                </div>
+                {index > 0 ? (
+                  <div className="seat-type-switch" role="group" aria-label={`Player ${index + 2} type`}>
+                    <button
+                      aria-pressed={slot.kind === "friend"}
+                      className={slot.kind === "friend" ? "is-active" : ""}
+                      type="button"
+                      onClick={() => updateGuestSlot(index, { kind: "friend", profile: slot.kind === "friend" ? slot.profile : null })}
+                    >
+                      Friend
+                    </button>
+                    <button
+                      aria-pressed={slot.kind === "bot"}
+                      className={slot.kind === "bot" ? "is-active" : ""}
+                      type="button"
+                      onClick={() => updateGuestSlot(index, {
+                        kind: "bot",
+                        difficulty: slot.kind === "bot" ? slot.difficulty : "medium"
+                      })}
+                    >
+                      CPU
+                    </button>
+                  </div>
+                ) : null}
+                {slot.kind === "friend" ? (
+                  <button className="secondary-button" data-tone="yellow" type="button" disabled={busy} onClick={() => setPickerIndex(index)}>
+                    {slot.profile ? "Change friend" : "Choose friend"}
                   </button>
-                )}
+                ) : null}
+                {slot.kind === "bot" ? (
+                  <BotDifficultySelector
+                    value={slot.difficulty}
+                    onChange={(difficulty) => updateGuestSlot(index, { kind: "bot", difficulty })}
+                  />
+                ) : null}
               </article>
             ))}
           </div>
@@ -1602,14 +1474,14 @@ function OnlineCreateGameScreen({
           </label>
           <div className="create-game-summary" aria-live="polite">
             <strong>{playerCount} players</strong>
-            <span>{hasOpenSeats ? "Public lobby" : "Private lobby"}</span>
+            {friendNotChosen ? <span>Choose a friend to continue</span> : null}
           </div>
           <button
             className="primary-button"
             data-tone="green"
             type="button"
-            disabled={busy}
-            onClick={() => onCreate({ playerCount, invitedProfileIds, botSeats, hasOpenSeats, opponentRerollEnabled })}
+            disabled={busy || friendNotChosen}
+            onClick={() => onCreate({ playerCount, invitedProfileIds, botSeats, opponentRerollEnabled })}
           >
             {busy ? "Creating…" : "Create game"}
           </button>
@@ -1638,16 +1510,13 @@ function FriendPicker({
   friends: FriendSummary[];
   slotLabel: string;
   disabled: boolean;
-  onChoose: (profile: DisukoProfileRow | null) => void;
+  onChoose: (profile: DisukoProfileRow) => void;
   onClose: () => void;
 }): ReactElement {
   return createPortal(
     <div className="friend-picker-backdrop menu-page menu-friends" data-menu-section="friends" role="dialog" aria-modal="true" aria-labelledby="friend-picker-title">
       <section className="friend-picker-panel">
-        <h2 id="friend-picker-title">Choose {slotLabel.toLowerCase()}</h2>
-        <button className="secondary-button" data-tone="yellow" type="button" disabled={disabled} onClick={() => onChoose(null)}>
-          Leave seat open
-        </button>
+        <h2 id="friend-picker-title">Choose a friend</h2>
         <div className="online-list">
           {friends.map((friend) => (
             <article className="online-list-item" key={friend.profile.id}>
@@ -1891,7 +1760,6 @@ function OnlineRoomSession({
   const [localError, setError] = useState<string | null>(null);
   const error = localError ?? syncError;
   const [showMenu, setShowMenu] = useState(false);
-  const [codeCopied, setCodeCopied] = useState(false);
   const autoStartAttemptKey = useRef<string | null>(null);
   const botTurnAttemptKey = useRef<string | null>(null);
 
@@ -1971,19 +1839,6 @@ function OnlineRoomSession({
       setSaving(false);
     }
   };
-  const handleCopyRoomCode = async () => {
-    try {
-      if (!navigator.clipboard) {
-        throw new Error("Clipboard access is unavailable in this browser.");
-      }
-
-      await navigator.clipboard.writeText(bundle?.room.room_code ?? "");
-      setCodeCopied(true);
-    } catch (caughtError) {
-      setError(formatError(caughtError));
-    }
-  };
-
 
   useEffect(() => {
     const seatCount = bundle ? roomSeatCount(bundle.players, bundle.bots) : 0;
@@ -2049,6 +1904,7 @@ function OnlineRoomSession({
     const pendingInviteBySeatIndex = new Map(emptySeatIndexes.map((seatIndex, index) => [seatIndex, pendingInvites[index]]));
     const friendsNotSeated = friends.filter((friend) => !seatedFriendIds.has(friend.profile.id));
     const seatCount = roomSeatCount(bundle.players, bundle.bots);
+    const isQuickMatch = bundle.room.visibility === "public";
 
     return (
       <main className="setup-screen online-screen menu-page" data-menu-section="online">
@@ -2056,20 +1912,12 @@ function OnlineRoomSession({
           <div className="online-heading">
             <img className="setup-logo" src={logoUrl} alt="Disuko" />
           </div>
-          <h1 id="room-title">Lobby</h1>
+          <h1 id="room-title">{isQuickMatch ? "Quick match" : "Lobby"}</h1>
           <p className="setup-copy">
-            {roomVisibilityLabel(bundle.room.visibility)} · {seatCount}/{bundle.room.player_count} seats filled
+            {isQuickMatch
+              ? "Waiting for an opponent. You can leave this screen; the game will be in your games list when someone joins."
+              : `${roomVisibilityLabel(bundle.room.visibility)} · ${seatCount}/${bundle.room.player_count} seats filled`}
           </p>
-
-          <div className="online-room-code">
-            <div>
-              <span>Room code</span>
-              <code>{bundle.room.room_code}</code>
-            </div>
-            <button className="secondary-button online-small-button" data-tone="yellow" type="button" disabled={saving} onClick={() => void handleCopyRoomCode()}>
-              {codeCopied ? "Copied" : "Copy"}
-            </button>
-          </div>
           {error ? <p className="setup-warning" role="alert">{error}</p> : null}
 
           <section className="online-card">
@@ -2092,6 +1940,7 @@ function OnlineRoomSession({
             </div>
           </section>
 
+          {isQuickMatch ? null : (
           <section className="online-card">
             <h2>Invite friends</h2>
             <div className="online-list">
@@ -2120,6 +1969,7 @@ function OnlineRoomSession({
               {friends.length > 0 && friendsNotSeated.length === 0 ? <p className="online-empty">All friends are seated.</p> : null}
             </div>
           </section>
+          )}
 
           <div className="setup-actions">
             <button className="secondary-button" data-tone={bundle.room.host_profile_id === profile.id ? "blue" : "red"} type="button" disabled={saving} onClick={() => void handleLeave()}>

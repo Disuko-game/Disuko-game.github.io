@@ -101,7 +101,7 @@
 }
 
 /* Panels within the board are shallow recesses so the colored controls stand out. */
-.menu-page :is(.online-card, .seat-card, .create-slot, .tabletop-toggle, .online-list-item, .online-room-code) {
+.menu-page :is(.online-card, .seat-card, .create-slot, .tabletop-toggle, .online-list-item) {
   --muted: var(--menu-muted);
   min-width: 0;
   border: 1px solid var(--menu-line);
@@ -123,7 +123,7 @@
 .menu-page .create-slot.is-required-player { border-inline-start: .28rem solid var(--red); }
 .menu-page .create-slot.is-bot { border-inline-start: .28rem solid var(--yellow); }
 .menu-page .online-list-item.is-your-turn { border-inline-start: .28rem solid #187d37; }
-.menu-page :is(.online-profile-row strong, .online-list-item strong, .seat-card-heading strong, .create-slot strong, .online-room-code code) {
+.menu-page :is(.online-profile-row strong, .online-list-item strong, .seat-card-heading strong, .create-slot strong) {
   color: var(--menu-ink);
   text-shadow: none;
 }
@@ -221,8 +221,6 @@
 @media (max-width: 34rem) {
   .menu-page .online-card-title-row, .menu-page .online-inline-form { grid-template-columns: minmax(0, 1fr) auto; }
   .menu-page .online-profile-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .menu-page .online-room-code { flex-direction: row; align-items: center; }
-  .menu-page .online-room-code .online-small-button { width: auto; }
   .menu-page .create-slot-grid { grid-template-columns: minmax(0, 1fr); }
 }
 

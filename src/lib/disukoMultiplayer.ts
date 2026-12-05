@@ -44,12 +44,6 @@ export interface RoomBundle {
   pendingInvites: RoomPendingInvite[];
 }
 
-export interface PublicRoomSummary {
-  room: DisukoRoomWithGameState;
-  host: DisukoProfileRow | null;
-  joinedSeats: number;
-}
-
 export interface CurrentRoomSummary {
   room: DisukoRoomWithGameState;
   players: RoomPlayer[];
@@ -527,31 +521,6 @@ export async function createRoom(
   throw new Error("Could not create a unique room code. Try again.");
 }
 
-export async function loadPublicRooms(): Promise<PublicRoomSummary[]> {
-  const supabase = getSupabaseClient();
-  const { data: rooms, error } = await supabase
-    .from("disuko_rooms")
-    .select("*")
-    .eq("visibility", "public")
-    .eq("status", "lobby")
-    .order("updated_at", { ascending: false })
-    .limit(20);
-
-  if (error) {
-    throw error;
-  }
-
-  const roomIds = (rooms ?? []).map((room) => room.id);
-  const hostIds = [...new Set((rooms ?? []).map((room) => room.host_profile_id))];
-  const [seatsByRoom, profiles] = await Promise.all([loadRoomSeatCounts(roomIds), loadProfilesByIds(hostIds)]);
-
-  return (rooms ?? []).map((room) => ({
-    room: castRoom(rowToRoom(room)),
-    host: profiles.get(room.host_profile_id) ?? null,
-    joinedSeats: seatsByRoom.get(room.id) ?? 0
-  }));
-}
-
 export async function loadCurrentRooms(profileId: string): Promise<CurrentRoomSummary[]> {
   const supabase = getSupabaseClient();
   const { data: seats, error } = await supabase
@@ -583,25 +552,6 @@ export async function loadCurrentRooms(profileId: string): Promise<CurrentRoomSu
   return summaries
     .filter((summary): summary is CurrentRoomSummary => Boolean(summary))
     .sort((left, right) => compareCurrentRooms(left, right, profileId));
-}
-
-export async function joinRoomByCode(profileId: string, roomCode: string): Promise<RoomBundle> {
-  const supabase = getSupabaseClient();
-  const { data: room, error } = await supabase
-    .from("disuko_rooms")
-    .select("*")
-    .eq("room_code", roomCode.trim().toUpperCase())
-    .maybeSingle();
-
-  if (error) {
-    throw error;
-  }
-
-  if (!room) {
-    throw new Error("No room has that code.");
-  }
-
-  return joinRoom(profileId, room.id);
 }
 
 export async function joinRoom(profileId: string, roomId: string): Promise<RoomBundle> {
@@ -671,6 +621,44 @@ export async function joinRoom(profileId: string, roomId: string): Promise<RoomB
   }
 
   return startRoomIfReady(await loadRoomBundle(roomId));
+}
+
+/**
+ * Quick match: sits down at the newest two-player game waiting for a stranger, or opens one and
+ * waits. Private games never appear here, so friends-only games stay friends-only.
+ */
+export async function quickMatch(profileId: string): Promise<RoomBundle> {
+  const supabase = getSupabaseClient();
+  const { data: rooms, error } = await supabase
+    .from("disuko_rooms")
+    .select("*")
+    .eq("visibility", "public")
+    .eq("status", "lobby")
+    .eq("player_count", 2)
+    .eq("opponent_reroll_enabled", false)
+    .order("updated_at", { ascending: false })
+    .limit(10);
+
+  if (error) {
+    throw error;
+  }
+
+  const waitingRooms = rooms ?? [];
+  const ownRoom = waitingRooms.find((room) => room.host_profile_id === profileId);
+
+  if (ownRoom) {
+    return loadRoomBundle(ownRoom.id);
+  }
+
+  for (const room of waitingRooms) {
+    try {
+      return await joinRoom(profileId, room.id);
+    } catch {
+      // Someone else took the seat or the game was removed; try the next one.
+    }
+  }
+
+  return createRoom(profileId, { playerCount: 2, visibility: "public" });
 }
 
 export async function leaveRoom(profileId: string, roomId: string): Promise<void> {
@@ -1142,30 +1130,6 @@ async function loadProfilesByIds(profileIds: string[]): Promise<Map<string, Disu
   }
 
   return new Map((data ?? []).map((profile) => [profile.id, profile]));
-}
-
-async function loadRoomSeatCounts(roomIds: string[]): Promise<Map<string, number>> {
-  if (roomIds.length === 0) {
-    return new Map();
-  }
-
-  const supabase = getSupabaseClient();
-  const [{ data: playerRows, error: playerError }, { data: botRows, error: botError }] = await Promise.all([
-    supabase.from("disuko_room_players").select("room_id").in("room_id", roomIds),
-    supabase.from("disuko_room_bots").select("room_id").in("room_id", roomIds)
-  ]);
-
-  if (playerError || botError) {
-    throw playerError ?? botError;
-  }
-
-  const counts = new Map<string, number>();
-
-  [...(playerRows ?? []), ...(botRows ?? [])].forEach((row) => {
-    counts.set(row.room_id, (counts.get(row.room_id) ?? 0) + 1);
-  });
-
-  return counts;
 }
 
 async function loadRoomsByIds(roomIds: string[]): Promise<Map<string, DisukoRoomWithGameState>> {

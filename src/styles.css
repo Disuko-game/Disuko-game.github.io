@@ -3300,39 +3300,6 @@ select:focus-visible {
   line-height: 1.15;
 }
 
-.online-room-code {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.8rem;
-  width: 100%;
-  border: 0.08rem solid color-mix(in srgb, var(--yellow), transparent 64%);
-  border-radius: 0.8rem;
-  background: color-mix(in srgb, var(--yellow), #261307 88%);
-  padding: 0.72rem 0.78rem;
-}
-
-.online-room-code > div {
-  display: grid;
-  gap: 0.16rem;
-}
-
-.online-room-code span {
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.online-room-code code {
-  color: #fff1b5;
-  font-family: inherit;
-  font-size: 1.22rem;
-  font-weight: 950;
-  letter-spacing: 0.16em;
-}
-
 .online-list-item.is-bot-seat {
   border-color: color-mix(in srgb, var(--yellow), transparent 52%);
   background: linear-gradient(135deg, color-mix(in srgb, var(--yellow), transparent 88%), rgba(34, 17, 7, 0.7));
@@ -3342,17 +3309,6 @@ select:focus-visible {
   border-color: color-mix(in srgb, var(--yellow), white 16%);
   background: color-mix(in srgb, var(--yellow), #2b170b 78%);
   color: #fff1ad;
-}
-
-@media (max-width: 34rem) {
-  .online-room-code {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .online-room-code .online-small-button {
-    width: 100%;
-  }
 }
 
 /* Focused setup and PC-turn refinements */
@@ -3390,6 +3346,10 @@ select:focus-visible {
   line-height: 1;
   padding: 0;
   text-align: center;
+}
+
+.online-seat-list {
+  margin-top: 0;
 }
 
 .online-seat-switch.is-player-only {
@@ -4153,7 +4113,6 @@ body {
 .difficulty-selector,
 .create-game-summary,
 .tabletop-toggle,
-.online-room-code,
 .online-card input,
 .online-card select {
   --muted: #f5d99b;
